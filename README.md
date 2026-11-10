@@ -1,0 +1,48 @@
+# Tao
+
+A pocket Nairobi CBD traffic simulation. Matatus chase passengers and wait to fill up, bodas squeeze through every gap, and people cross wherever they like. Break something and watch the city work around it.
+
+It's a single HTML file with no build step and no dependencies. Open `index.html` in a browser and the city is already running.
+
+## What's in the city
+
+- **Matatus** stop at every stage they pass. Touts hold them until they fill up, and traffic piles up behind them. Each one has a nickname, a Sacco and a soundtrack. The loud ones drive faster and run more red lights.
+- **Boda bodas** squeeze along the kerb past everything except other bodas, and run red lights almost half the time.
+- **Private cars** mostly behave.
+- **Pedestrians** walk the sidewalks, queue at stages and jaywalk mid-block.
+- **Kanjo** (county askaris) chase matatus that run reds, overload or hog a stage, and pull them over. Some matatus flee.
+- **Three rival Saccos** set their own fares and undercut each other when passengers are scarce.
+
+Traffic keeps left. Drivers route around jams with live congestion costs, queues spill back through junctions, and real gridlock can happen. Drivers stuck for 40 seconds give up and leave.
+
+## Controls
+
+| Tool | What your tap does |
+| --- | --- |
+| Follow | Tap a vehicle to see what it's doing, where it's going and who's on board. |
+| Break down | Tap a lane to stall a vehicle. Tap a broken-down vehicle to tow it. |
+| Build road | Tap a junction, then a neighbour (diagonals too), to fill a gap or add a bypass. |
+| Close road | Tap a road to close or reopen it. |
+
+**Events:** rain, rush hour, power cut, kanjo patrols and tow everything.
+
+**Time of day:** the clock runs from 5:30am to midnight. You can pause it, speed it up or jump to a time. Morning and evening rush bring more traffic, and late nights are quiet with pricier fares.
+
+**Sacco fare war:** start a price war, fix one Sacco's fare by hand, or move the fuel price.
+
+**Population:** sliders for matatus, bodas, cars, pedestrians, kanjo units and jaywalking.
+
+**Sound:** off by default. Turn it on for hooters, sirens and rain.
+
+## You are the traffic cop
+
+Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser.
+
+## Share a city
+
+Roads you build or close are saved in the page URL. Use **Copy link to this city** to send someone your layout.
+
+## Notes
+
+- Light and dark mode follow your system setting. Dark mode is the city at night.
+- Street names, stages and parks are real places in Nairobi, but the layout is simplified to a 7 × 5 grid. Sacco names and matatu crews are made up.
