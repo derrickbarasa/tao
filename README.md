@@ -6,12 +6,13 @@ It's a single HTML file with no build step and no dependencies. Open `index.html
 
 ## What's in the city
 
-- **Matatus** stop at every stage they pass. Touts hold them until they fill up, and traffic piles up behind them. Each one has a nickname, a Sacco and a soundtrack. The loud ones drive faster and run more red lights.
+- **Matatus** run numbered routes: 46 to Kawangware, 111 to Ngong, 237 to Thika and more. Each one drives in from its estate, drops commuters at its stage, then waits while touts fill it with people heading its way. Then it leaves town by the road to its estate. Traffic piles up behind dwelling matatus. Each one has a nickname, a Sacco and a soundtrack, and the loud ones drive faster and run more red lights.
+- **Stage queues** are split by route, so one route can have a long queue while another is empty. Saccos send new vehicles where the crowds are.
 - **Boda bodas** squeeze along the kerb past everything except other bodas, and run red lights almost half the time.
 - **Private cars** mostly behave.
 - **Pedestrians** walk the sidewalks, queue at stages and jaywalk mid-block.
 - **Kanjo** (county askaris) chase matatus that run reds, overload or hog a stage, and pull them over. Some matatus flee.
-- **Three rival Saccos** set their own fares and undercut each other when passengers are scarce.
+- **Three rival Saccos** set their own fares and undercut each other when passengers are scarce. Riders only compare Saccos that run their route. Each person decides once per matatu, so an overpriced matatu leaves half empty, and even a route one Sacco has to itself can't charge whatever it likes.
 
 Traffic keeps left. Drivers route around jams with live congestion costs, queues spill back through junctions, and real gridlock can happen. Drivers stuck for 40 seconds give up and leave.
 
@@ -47,11 +48,11 @@ Short puzzles with a goal and a time limit. Traffic and weather are locked, so y
 - **Sacco boss:** find the fare that earns Rongai Rockets more per matatu than its rivals.
 - **Clear Kencom by 8am:** unblock the roads into an overflowing stage before the morning rush peaks.
 
-Every attempt starts from the same city, so the result depends on what you do, not luck. Completed challenges are marked in your browser.
+Every attempt starts from the same city on the standard grid, so the result depends on what you do, not luck. Roads you've built are set aside during a challenge and come back afterwards. Completed challenges are marked in your browser.
 
 ## End of the day
 
-At midnight you get a report on the day: passengers carried, the busiest stage, the top Sacco, the worst jam, the low point, red lights run, crackdowns and drivers who gave up. **Today so far** shows the same report at any time.
+At midnight you get a report on the day: passengers carried, the busiest stage and route, the top Sacco, the worst jam, the low point, red lights run, crackdowns and drivers who gave up. **Today so far** shows the same report at any time.
 
 ## Share a city
 

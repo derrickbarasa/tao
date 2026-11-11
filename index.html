@@ -77,6 +77,7 @@ table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:
 th,td{text-align:right;padding:3px 4px}
 th:first-child,td:first-child{text-align:left}
 th{color:var(--ink-2);font-weight:500;font-size:12px}
+.routes th:nth-child(2),.routes td:nth-child(2){text-align:left}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .mini{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .clock{font-family:var(--display);font-variation-settings:"wdth" 110,"wght" 800;font-weight:800;font-size:26px;font-variant-numeric:tabular-nums;line-height:1}
@@ -245,6 +246,14 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
       </section>
 
       <section class="card">
+        <h2>Routes</h2>
+        <table class="routes">
+          <thead><tr><th>Route</th><th>Loads at</th><th>Waiting</th><th>Saccos</th></tr></thead>
+          <tbody id="routeBody"></tbody>
+        </table>
+      </section>
+
+      <section class="card">
         <h2>You are the traffic cop</h2>
         <p class="muted" id="copText">Automatic lights switch off. Tap junctions to choose who gets green and keep the city moving above 70% flow. It gets harder.</p>
         <div class="mini"><button id="copBtn">Start a shift</button><span class="muted" id="copBest"></span></div>
@@ -288,7 +297,19 @@ const SACCOS = [
   { name: 'Githurai Stars', bodies: ['#12a150', '#0f8f7d', '#6fbf2a'], stripe: '#ffffff', sw: '#12a150' },
   { name: 'Kanairo Line', bodies: ['#1f5fe0', '#0096d6', '#5a2fd0'], stripe: '#ff9f1c', sw: '#1f5fe0' },
 ];
-const CAR_COLS = ['#b9bcc2', '#eceae4', '#7d8189', '#27365c', '#6b2430', '#a3a7ad', '#3d4048'];
+// number, destination, stages it loads at (in order), the edge junction where it leaves town, Saccos running it
+const ROUTE_DEFS = [
+  ['46', 'Kawangware', ['Kencom'], [0, 1], [0, 2]],
+  ['105', 'Kikuyu', ['Kencom', 'Ambassadeur'], [0, 0], [0, 1]],
+  ['58', 'Buruburu', ['Ambassadeur', 'Odeon'], [6, 2], [1, 2]],
+  ['45', 'Githurai', ['Odeon'], [4, 0], [1]],
+  ['9', 'Eastleigh', ['Odeon'], [6, 0], [1, 2]],
+  ['111', 'Ngong', ['Railways'], [0, 4], [0, 2]],
+  ['125', 'Rongai', ['Railways'], [1, 4], [0]],
+  ['33', 'Embakasi', ['Machakos'], [6, 4], [0, 2]],
+  ['237', 'Thika', ['Machakos'], [6, 0], [1]],
+];
+const CAR_COLS =['#b9bcc2', '#eceae4', '#7d8189', '#27365c', '#6b2430', '#a3a7ad', '#3d4048'];
 const RIDER_COLS = ['#e94f37', '#f6c026', '#2bb673', '#ffffff', '#ff7aa2', '#47b5ff'];
 const PED_COLS = ['#d6463a', '#2d7dd2', '#f2a541', '#3c9d5d', '#8e5bd1', '#e8e2d0', '#1f1f24', '#e86fa8', '#47c1bf'];
 const TYPES = {
@@ -324,7 +345,7 @@ const rkey = (a, b) => a < b ? a * 100 + b : b * 100 + a;
 function addRoad(a, b) {
   const k = rkey(a, b);
   let rd = roadMap.get(k);
-  if (rd) { rd.open = true; return rd; }
+  if (rd) { rd.open = true; rd.hidden = false; return rd; }
   const A = nodes[a], B = nodes[b], diag = A.c !== B.c && A.r !== B.r;
   const name = diag ? 'the new bypass' : A.r === B.r ? H_NAMES[A.r] : V_NAMES[A.c];
   rd = { id: roads.length, a, b, name, diag, open: true, lanes: [] };
@@ -375,13 +396,33 @@ function loadLayout() {
   }
 }
 
+// each stage keeps one queue per route; `waiting` is their total, and setting it spreads the change across them
+const stageProto = {
+  get waiting() { let n = 0; for (const k in this.q) n += this.q[k]; return n; },
+  set waiting(v) {
+    const cur = this.waiting, ks = Object.keys(this.q);
+    if (v >= cur) for (const k of ks) this.q[k] += (v - cur) / ks.length;
+    else for (const k of ks) this.q[k] *= cur > 0 ? Math.max(0, v) / cur : 0;
+  },
+};
 const stages = STAGE_DEFS.map(([name, c, r]) => {
-  const st = { name, node: nid(c, r), waiting: 6 + R() * 10, right: c === COLS - 1, boarded: 0, mul: 1 };
+  const st = Object.assign(Object.create(stageProto), { name, node: nid(c, r), right: c === COLS - 1, boarded: 0, mul: 1, routes: [], q: {} });
   nodes[st.node].stage = st;
   return st;
 });
 const STAGE_IDS = stages.map(s => s.node);
-SACCOS.forEach(s => Object.assign(s, { fare: 60, markup: 0, carried: 0, earn: 0, boarded: 0, offered: 0 }));
+SACCOS.forEach(s => Object.assign(s, { fare: 60, markup: 0, carried: 0, earn: 0, boarded: 0, offered: 0, routes: [] }));
+const ROUTES = ROUTE_DEFS.map(([no, to, stageNames, [ec, er], saccoIdx]) => {
+  const rt = { no, to, exit: nid(ec, er), stages: stageNames.map(n => stages.find(s => s.name === n)), saccos: saccoIdx.map(i => SACCOS[i]), carried: 0 };
+  rt.path = [...rt.stages.map(s => s.node), rt.exit];
+  for (const st of rt.stages) { st.routes.push(rt); st.q[no] = 0; }
+  for (const s of rt.saccos) s.routes.push(rt);
+  return rt;
+});
+for (const st of stages) st.waiting = 6 + R() * 10;
+function addWaiting(st, n) {
+  if (st.waiting < 70) st.q[pick(st.routes).no] += n;
+}
 
 function updateSignals() {
   for (const n of nodes) n.signal = n.roads.filter(r => r.open).length >= 3;
@@ -508,8 +549,7 @@ function pickDest(v, from) {
       for (const s of STAGE_IDS) { const d = Math.hypot(nodes[s].x - k[0], nodes[s].y - k[1]); if (s !== from && d > bd) { bd = d; best = s; } }
       return best;
     }
-    let s; do s = pick(STAGE_IDS); while (s === from);
-    return s;
+    return v.route.path[v.pi];
   }
   if (v.type === 'kanjo' && v.target && !v.target.dead) return v.target.lane.to === from ? v.target.lane.from : v.target.lane.to;
   if (v.type === 'boda' && R() < 0.4) { let s; do s = pick(STAGE_IDS); while (s === from); return s; }
@@ -574,7 +614,9 @@ function makeVehicle(type) {
     sq: 0, squeeze: false, racing: false, dead: false, gx: 0, gy: 0, ga: 0 };
   if (type === 'matatu') {
     v.sacco = pick(SACCOS); v.color = pick(v.sacco.bodies); v.stripe = v.sacco.stripe; v.name = pick(NAMES);
-    v.greed = (rnd(200, 620)) | 0; v.overloader = R() < .25; v.pax = (R() * 10) | 0;
+    v.greed = (rnd(200, 620)) | 0; v.overloader = R() < .25;
+    // arrives from its estate full of commuters, unloads at its first stage, loads up, then heads back out
+    v.route = busyRoute(v.sacco); v.leg = 'in'; v.pi = 0; v.pax = 6 + ((R() * 9) | 0);
     // loud nganyas drive faster and gamble more at lights
     v.music = pick(MUSIC); v.loud = R() < .4;
     if (v.loud) v.vmax *= 1.08;
@@ -583,9 +625,17 @@ function makeVehicle(type) {
   else { v.color = '#f1f1ec'; v.stripe = '#1d7a3a'; }
   return v;
 }
+// Saccos send new vehicles where the crowds are
+function busyRoute(sacco) {
+  const w = sacco.routes.map(r => 4 + r.stages.reduce((a, st) => a + st.q[r.no], 0));
+  let x = R() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) return sacco.routes[i]; }
+  return sacco.routes[0];
+}
 function enterLane(v, ln, s, prev) {
   v.lane = ln; v.prev = prev; v.s = s; ln.veh.push(v);
-  v.served = !(v.type === 'matatu' && !v.flee && nodes[ln.to].stage);
+  if (v.route && !v.flee) v.dest = v.route.path[v.pi];
+  v.served = !(v.route && !v.flee && ln.to === v.dest && nodes[ln.to].stage);
   const runP = v.flee ? .75 : v.type === 'kanjo' && v.target ? .6
     : v.type === 'boda' && cop.on ? Math.min(.45, .1 + cop.level * .05) : v.runP * (v.loud ? 1.6 : 1);
   v.runRed = R() < runP;
@@ -596,7 +646,22 @@ function laneFree(ln, s, len) {
   for (const u of ln.veh) if (u.s + 6 > s - len && u.s - u.len - 6 < s) return false;
   return true;
 }
-function spawn(type, broken) {
+// new matatus drive in from their route's edge of town
+function spawnAtExit() {
+  const v = makeVehicle('matatu'), ex = nodes[v.route.exit];
+  const opts = ex.outL.filter(l => l.road.open && l.L > 30);
+  for (let t = 0; t < opts.length; t++) {
+    const ln = opts[(t + ((R() * opts.length) | 0)) % opts.length], s = v.len + 2;
+    if (!laneFree(ln, s, v.len)) continue;
+    enterLane(v, ln, s, null);
+    v.v = v.vmax * .5;
+    vehicles.push(v); counts.matatu++;
+    return v;
+  }
+  return null;
+}
+function spawn(type, fromEdge) {
+  if (type === 'matatu' && fromEdge) { const v = spawnAtExit(); if (v) return v; }
   for (let t = 0; t < 10; t++) {
     const ln = lanes[(R() * lanes.length) | 0];
     if (!ln.road.open || ln.L < 30) continue;
@@ -703,6 +768,7 @@ function stepVehicle(v, ln, i) {
   v.squeeze = sq;
   v.sq += ((sq ? 1 : 0) - v.sq) * .15;
   if (v.s >= L) {
+    if (v.route && v.leg === 'out' && !v.flee && ln.to === v.route.exit) { v.leaving = true; transfers.push(v); return; }
     if (!v.next || !v.next.road.open) v.next = chooseNext(v);
     if (!v.next) { v.s = L - .01; v.v = 0; return; }
     if (nd.signal) {
@@ -731,13 +797,21 @@ function junctionBlocked(nd, ln) {
   return false;
 }
 function doTransfer(v) {
+  if (v.leaving) { leaveTown(v); return; }
   const ln = v.lane, nx = v.next, i = ln.veh.indexOf(v);
   if (i >= 0) ln.veh.splice(i, 1);
   enterLane(v, nx, v.s - ln.L - connector(ln, nx).len, ln);
 }
+function leaveTown(v) {
+  const n = v.pax, rt = v.route;
+  stats.carried += n; v.sacco.carried += n; rt.carried += n;
+  removeVehicle(v, `It left the CBD for ${rt.to} with ${n} ${n === 1 ? 'passenger' : 'passengers'} on board.`);
+}
+let fairFare = 60; // what commuters think the trip should cost, refreshed with the Saccos’ fares
 function boardProb(v) {
-  let mn = Infinity;
-  for (const s of SACCOS) mn = Math.min(mn, s.fare);
+  // riders compare the Saccos on this route, and won’t be gouged even where one Sacco has it to itself
+  let mn = fairFare * 1.2;
+  for (const s of v.route.saccos) mn = Math.min(mn, s.fare);
   const f = v.sacco.fare;
   if (f <= mn) return .95;
   // impatience only stretches so far: nobody pays double while a cheaper matatu is coming
@@ -745,26 +819,39 @@ function boardProb(v) {
   return f <= mn * 2 ? Math.min(1, p + Math.min(.25, v.dwell / 1500)) : p;
 }
 function beginDwell(v, ln) {
-  const nd = nodes[ln.to], st = nd.stage, n = v.pax;
-  stats.carried += n; v.sacco.carried += n;
-  v.pax = 0; v.cap = 14; v.sacco.offered += 14; v.v = 0; v.dwell = 1; v.stageName = st.name;
-  const np = Math.round(n * .35);
-  for (let k = 0; k < np && peds.length < sl.ped * 1.3 + 10; k++) peds.push(makePed(nd.id));
+  const nd = nodes[ln.to], st = nd.stage;
+  if (v.leg === 'in') {
+    // commuters from the estate get off in town
+    const n = v.pax;
+    stats.carried += n; v.sacco.carried += n; v.route.carried += n;
+    v.pax = 0; v.leg = 'out';
+    const np = Math.round(n * .35);
+    for (let k = 0; k < np && peds.length < sl.ped * 1.3 + 10; k++) peds.push(makePed(nd.id));
+  }
+  v.cap = 14; v.sacco.offered += Math.max(0, 14 - v.pax); v.v = 0; v.dwell = 1; v.stageName = st.name; v.refused = 0;
 }
 function dwellStep(v, ln) {
-  const st = nodes[ln.to].stage;
+  const st = nodes[ln.to].stage, no = v.route.no, q = st.q[no] || 0;
   v.v = 0; v.dwell++;
-  if (v.dwell % 8 === 0 && st.waiting >= 1) {
-    v.cap = v.overloader && st.waiting > 25 ? 17 : Math.max(14, v.pax);
+  if (v.dwell % 8 === 0 && q >= 1) {
+    v.cap = v.overloader && q > 20 ? 17 : Math.max(14, v.pax);
     for (let k = 0; k < 2; k++) {
-      if (st.waiting >= 1 && v.pax < v.cap && R() < boardProb(v)) {
-        v.pax++; st.waiting--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++;
+      // each person in the queue weighs up this matatu once; a "no" means they wait for the next one
+      if (st.q[no] >= 1 && v.pax < v.cap && v.refused < st.q[no]) {
+        if (R() < boardProb(v)) { v.pax++; st.q[no]--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++; }
+        else v.refused++;
       }
     }
     if (v.pax > 14 && !v.wanted) markWanted(v, 'overloaded');
   }
   if (v.dwell > 540 && !v.wanted) markWanted(v, 'held the stage too long');
-  if ((v.dwell > 40 && v.pax >= v.cap) || v.dwell >= v.greed || v.flee) { v.dwell = 0; v.served = true; }
+  if ((v.dwell > 40 && v.pax >= v.cap) || v.dwell >= v.greed || v.flee) {
+    v.dwell = 0; v.served = true;
+    // on to the next stage on the route, or out of town
+    v.pi = Math.min(v.pi + 1, v.route.path.length - 1);
+    v.dest = v.route.path[v.pi];
+    v.next = chooseNext(v);
+  }
 }
 
 // ---------- kanjo ----------
@@ -812,6 +899,7 @@ function computePedNext() {
     while (q.length) {
       const u = q.shift();
       for (const rd of nodes[u].roads) {
+        if (rd.hidden) continue;
         const w = rd.a === u ? rd.b : rd.a;
         if (!seen[w]) { seen[w] = 1; pedNext[w * N + d] = u; q.push(w); }
       }
@@ -862,7 +950,7 @@ function stepPed(p) {
     p.a = p.b;
     if (p.a === p.dest) {
       const st = nodes[p.a].stage;
-      if (p.stage && st && st.waiting < 70) { st.waiting++; p.dead = true; return; }
+      if (p.stage && st && st.waiting < 70) { addWaiting(st, 1); p.dead = true; return; }
       choosePedDest(p);
     }
     nextPedSeg(p);
@@ -896,7 +984,7 @@ function adjustPopulations(burst) {
   const tg = targets();
   for (const type of ['matatu', 'boda', 'car', 'kanjo']) {
     if (burst) { let g = 0; while (counts[type] < tg[type] && g++ < 400) spawn(type); }
-    else if (counts[type] < tg[type]) spawn(type);
+    else if (counts[type] < tg[type]) spawn(type, true);
     else if (counts[type] > tg[type]) despawnOne(type);
   }
   const live = () => nodes[randomNodeWithRoad(-1)].id;
@@ -919,6 +1007,7 @@ function cityFare() {
 }
 function updateSaccos() {
   const base = cityFare(), war = fareWarT > 0;
+  fairFare = base;
   const hot = ev.rain || ev.rushT > 0 || dayAt(clockMin).stage > 1.5;
   const order = SACCOS.slice().sort(() => R() - .5);
   for (const s of order) {
@@ -962,7 +1051,7 @@ function afterTopology() {
   updateSignals(); computeRoutes(); computePedNext();
   for (const v of vehicles) if (!v.dead && v.next && !v.next.road.open) v.next = chooseNext(v);
   staticDirty = true;
-  saveLayout();
+  if (!scen.def) saveLayout();
 }
 
 // ---------- tick ----------
@@ -978,8 +1067,8 @@ function tick() {
   if (T % 20 === 0) computeRoutes();
   if (T % 4 === 0) adjustPopulations(false);
   const d = dayAt(clockMin);
-  const rate = .03 * d.stage * (ev.rain ? 1.8 : 1) * (ev.rushT > 0 ? 2 : 1);
-  for (const st of stages) st.waiting = Math.min(70, st.waiting + rate * st.mul * rnd(.5, 1.5));
+  const rate = .017 * d.stage * (ev.rain ? 1.8 : 1) * (ev.rushT > 0 ? 2 : 1);
+  for (const st of stages) addWaiting(st, rate * st.mul * rnd(.5, 1.5));
   pedObstacles();
   for (const p of peds) if (!p.dead) stepPed(p);
   for (const ln of lanes) if (ln.veh.length > 1) ln.veh.sort((a, b) => b.s - a.s);
@@ -1105,7 +1194,7 @@ function hideModal() {
 let day = null, dayNum = 1;
 function newDay() {
   day = { carried: stats.carried, reds: stats.reds, pulled: stats.pulled, gaveUp: stats.gaveUp,
-    earn: SACCOS.map(s => s.earn), roadJam: new Map(), low: 1, lowAt: '' };
+    earn: SACCOS.map(s => s.earn), routes: Object.fromEntries(ROUTES.map(r => [r.no, r.carried])), roadJam: new Map(), low: 1, lowAt: '' };
   for (const st of stages) st.boarded = 0;
 }
 function trackDay() {
@@ -1126,6 +1215,7 @@ function dayRows() {
   return [
     ['Passengers carried', (stats.carried - day.carried).toLocaleString()],
     ['Busiest stage', `${busiest.name}, ${busiest.boarded.toLocaleString()} boarded`],
+    ['Busiest route', (() => { const r = ROUTES.reduce((a, b) => (b.carried - day.routes[b.no] > a.carried - day.routes[a.no] ? b : a)); return `${r.no} to ${r.to}, ${(r.carried - day.routes[r.no]).toLocaleString()} carried`; })()],
     ['Top Sacco', `${SACCOS[top].name}, ${fmtMoney(gains[top])}`],
     ['Worst jam', jam ? cap1(jam) : 'Nowhere, somehow'],
     ['Low point', day.lowAt ? `${pct(day.low)} flow at ${day.lowAt}` : 'None worth mentioning'],
@@ -1164,7 +1254,8 @@ function closeRoadBetween(c1, r1, c2, r2) {
 function setCity(levels, clock) {
   ev.power = false; ev.rain = false; ev.rushT = 0; fareWarT = 0;
   manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true;
-  for (const rd of roads) rd.open = true;
+  // challenges are played on the standard grid: the player's own roads are hidden until they leave
+  for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; }
   if (selected && !selected.dead) selGoneMsg = 'It left the city.';
   for (const v of vehicles) v.dead = true;
   for (const ln of lanes) { ln.veh.length = 0; ln.peds.length = 0; }
@@ -1173,7 +1264,8 @@ function setCity(levels, clock) {
   T = 0; vid = 0;
   for (const s of SACCOS) Object.assign(s, { fare: 60, markup: 0, boarded: 0, offered: 0 });
   for (const n of nodes) { n.offset = (R() * CYCLE) | 0; n.lastGo = -9999; n.lastGoLane = -1; n.streak = 0; n.claimT = -1; }
-  for (const st of stages) st.waiting = 20;
+  for (const st of stages) for (const k in st.q) st.q[k] = 20 / st.routes.length;
+  fairFare = 60;
   for (const [k, v] of Object.entries(levels)) setSlider(k, v);
   clockMin = clock; clockRate = 1; timePaused = false; flow = 1;
   for (const st of stages) st.mul = 1;
@@ -1181,20 +1273,20 @@ function setCity(levels, clock) {
   adjustPopulations(true);
 }
 const SCENARIOS = [
-  { id: 'jam', name: 'Jam buster', limit: 90, warm: 900,
-    brief: 'A flood of cars and eight breakdowns have locked up the CBD. Get traffic flow above 55% and hold it there for 8 seconds, within 90 seconds. Tap breakdowns to tow them, and build or close roads. You can’t change how much traffic there is.',
+  { id: 'jam', name: 'Jam buster', limit: 90, warm: 900, seed: 22,
+    brief: 'A flood of cars and ten breakdowns have locked up the CBD. Get traffic flow above 55% and hold it there for 8 seconds, within 90 seconds. Tap breakdowns to tow them, and build or close roads. You can’t change how much traffic there is.',
     setup() {
-      setCity({ car: 100, matatu: 34, boda: 60 }, 540);
+      setCity({ car: 130, matatu: 34, boda: 60 }, 540);
       scen.d.held = 0;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5);
-      for (let i = 0; i < 8; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
+      for (let i = 0; i < 10; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
     },
     tick() { scen.d.held = flow >= .55 ? scen.d.held + 1 : 0; },
     status() { return { text: flow >= .55 ? `Flow ${pct(flow)}. Hold it for ${Math.ceil(8 - scen.d.held / SEC)} more seconds.` : `Flow ${pct(flow)}. Get it above 55%.`, meter: flow / .55 }; },
     check() { return scen.d.held >= 8 * SEC ? 'win' : null; },
     result() { return [['Flow at the end', pct(flow)]]; } },
-  { id: 'moi', name: 'Rainy rush, Moi Avenue closed', limit: 120, warm: 300,
-    brief: 'It’s 5:30pm, it’s pouring, and Moi Avenue is shut from Kenyatta Avenue to Ronald Ngala Street. Keep average flow above 55% for two minutes. Build bypasses, close roads and tow.',
+  { id: 'moi', name: 'Rainy rush, Moi Avenue closed', limit: 120, warm: 300, seed: 11,
+    brief: 'It’s 5:30pm, it’s pouring, and Moi Avenue is shut from Kenyatta Avenue to Ronald Ngala Street. Keep average flow above 50% for two minutes. Build bypasses, close roads and tow.',
     setup() {
       setCity({ car: 95, matatu: 32, boda: 50 }, 1050);
       ev.rain = true; ev.rushT = 140 * SEC;
@@ -1203,10 +1295,10 @@ const SCENARIOS = [
     },
     tick() { if (scen.t % 30 === 0) { scen.d.sum += flow; scen.d.n++; } },
     avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
-    status() { return { text: `Average flow ${pct(this.avg())}, now ${pct(flow)}. Keep it above 55%.`, meter: this.avg() / .55 }; },
-    check(end) { return end ? (this.avg() >= .55 ? 'win' : 'lose') : null; },
+    status() { return { text: `Average flow ${pct(this.avg())}, now ${pct(flow)}. Keep it above 50%.`, meter: this.avg() / .5 }; },
+    check(end) { return end ? (this.avg() >= .5 ? 'win' : 'lose') : null; },
     result() { return [['Average flow', pct(this.avg())]]; } },
-  { id: 'sacco', name: 'Sacco boss', limit: 120, warm: 0,
+  { id: 'sacco', name: 'Sacco boss', limit: 120, warm: 0, seed: 44,
     brief: 'You’ve just taken over Rongai Rockets, and the last manager set the fare at KSh 150. Use the fare slider under “Sacco fare war” to earn more per matatu than both rivals over the next two minutes. Too cheap and you work for nothing. Too dear and nobody boards.',
     setup() {
       setCity({ car: 45, matatu: 30, boda: 40 }, 600);
@@ -1226,12 +1318,12 @@ const SCENARIOS = [
     },
     check(end) { if (!end) return null; const g = this.gains(); return g[0] > Math.max(g[1], g[2]) ? 'win' : 'lose'; },
     result() { const g = this.gains(); return SACCOS.map((s, i) => [`${s.name}, KSh ${s.fare}`, `${fmtMoney(g[i])} a matatu`]); } },
-  { id: 'kencom', name: 'Clear Kencom by 8am', limit: 60, warm: 120,
+  { id: 'kencom', name: 'Clear Kencom by 8am', limit: 60, warm: 120, seed: 22,
     brief: 'It’s 7am. Kencom is overflowing, and breakdowns have blocked every road into the stage. Get the Kencom queue under 15 before the clock hits 8am.',
     setup() {
       setCity({ car: 45, matatu: 18, boda: 40 }, 418);
       const k = stages[0];
-      k.waiting = 70; k.mul = .7;
+      k.waiting = 70; k.mul = 1;
       for (const ln of nodes[k.node].inL) if (ln.road.open) stallOn(ln, ln.L * .55);
     },
     status() { const k = stages[0]; return { text: `Kencom: ${Math.floor(k.waiting)} waiting. It’s ${fmtClock(clockMin)}.`, meter: 1 - (k.waiting - 15) / 55 }; },
@@ -1243,7 +1335,7 @@ function startScenario(def) {
   $('modal').hidden = true;
   if (!scen.def) scen.prior = roads.filter(rd => !rd.open); // the player’s own closures, restored afterwards
   scen.def = def; scen.over = true; scen.d = {};
-  R = mulberry32(SCENARIOS.indexOf(def) * 7919 + 17);
+  R = mulberry32(def.seed); // each challenge always starts from the same city
   def.setup();
   afterTopology();
   for (let i = 0; i < def.warm; i++) tick();
@@ -1279,7 +1371,7 @@ function exitScenario() {
   scen.def = null; scen.over = false;
   R = Math.random;
   for (const st of stages) st.mul = 1;
-  for (const rd of roads) rd.open = !scen.prior.includes(rd);
+  for (const rd of roads) { rd.hidden = false; rd.open = !scen.prior.includes(rd); }
   afterTopology();
   newDay(); // a challenge rewrote the clock and the traffic, so the day report starts over
   syncButtons();
@@ -1386,17 +1478,18 @@ function renderStatic() {
   // roads
   g.lineCap = 'butt';
   g.strokeStyle = P.kerb; g.lineWidth = 2 * (RH + SWK);
-  for (const rd of roads) { const A = nodes[rd.a], B = nodes[rd.b]; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); }
+  for (const rd of roads) { if (rd.hidden) continue; const A = nodes[rd.a], B = nodes[rd.b]; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); }
   g.fillStyle = P.kerb;
-  for (const n of nodes) if (n.roads.length) g.fillRect(n.x - RH - SWK, n.y - RH - SWK, 2 * (RH + SWK), 2 * (RH + SWK));
+  for (const n of nodes) if (n.roads.some(r => !r.hidden)) g.fillRect(n.x - RH - SWK, n.y - RH - SWK, 2 * (RH + SWK), 2 * (RH + SWK));
   g.lineWidth = 2 * RH;
   for (const rd of roads) {
+    if (rd.hidden) continue;
     const A = nodes[rd.a], B = nodes[rd.b];
     g.strokeStyle = rd.open ? P.road : P.closed;
     g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
   }
   g.fillStyle = P.pad;
-  for (const n of nodes) if (n.roads.length) g.fillRect(n.x - PAD, n.y - PAD, 2 * PAD, 2 * PAD);
+  for (const n of nodes) if (n.roads.some(r => !r.hidden)) g.fillRect(n.x - PAD, n.y - PAD, 2 * PAD, 2 * PAD);
   g.strokeStyle = P.line; g.lineWidth = 1.1; g.setLineDash([6, 5]);
   for (const rd of roads) {
     if (!rd.open) continue;
@@ -1407,7 +1500,7 @@ function renderStatic() {
   g.setLineDash([]);
   // closed roads: barriers + label
   for (const rd of roads) {
-    if (rd.open) continue;
+    if (rd.open || rd.hidden) continue;
     const ln = rd.lanes[0], A = nodes[rd.a], B = nodes[rd.b], ang = Math.atan2(ln.dy, ln.dx);
     for (const [x, y] of [[A.x + ln.dx * (ln.pad + 3), A.y + ln.dy * (ln.pad + 3)], [B.x - ln.dx * (ln.pad + 3), B.y - ln.dy * (ln.pad + 3)]]) {
       g.save(); g.translate(x, y); g.rotate(ang);
@@ -1449,7 +1542,7 @@ function renderStatic() {
   const w = wetCv.getContext('2d');
   w.setTransform(1, 0, 0, 1, 0, 0); w.clearRect(0, 0, wetCv.width, wetCv.height);
   w.setTransform(k, 0, 0, k, 0, 0); w.strokeStyle = '#9fc4ff'; w.lineWidth = 2 * RH; w.lineCap = 'square';
-  for (const rd of roads) { const A = nodes[rd.a], B = nodes[rd.b]; w.beginPath(); w.moveTo(A.x, A.y); w.lineTo(B.x, B.y); w.stroke(); }
+  for (const rd of roads) { if (rd.hidden) continue; const A = nodes[rd.a], B = nodes[rd.b]; w.beginPath(); w.moveTo(A.x, A.y); w.lineTo(B.x, B.y); w.stroke(); }
 }
 const glowCache = new Map();
 function glow(color) {
@@ -1711,6 +1804,7 @@ function handleTap(x, y, slop = 1) {
   } else if (tool === 'close') {
     let best = null, bd = 12 * slop;
     for (const rd of roads) {
+      if (rd.hidden) continue;
       const A = nodes[rd.a], B = nodes[rd.b];
       const [d] = distSeg(x, y, A.x, A.y, B.x, B.y);
       if (d < bd && Math.hypot(A.x - x, A.y - y) > PAD && Math.hypot(B.x - x, B.y - y) > PAD) { bd = d; best = rd; }
@@ -1841,6 +1935,8 @@ function vehicleDoing(v) {
   if (v.type === 'boda' && v.squeeze && v.v > .1) return `Squeezing past traffic at ${kmh(v)} km/h`;
   if (v.racing) return `Racing a rival Sacco to the next stage at ${kmh(v)} km/h`;
   if (v.v < .05) return 'Stopped';
+  if (v.route && v.leg === 'out' && v.dest === v.route.exit) return `Heading out to ${v.route.to} at ${kmh(v)} km/h`;
+  if (v.route && v.leg === 'in') return `Bringing commuters into town at ${kmh(v)} km/h`;
   return `Moving at ${kmh(v)} km/h`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
@@ -1851,7 +1947,7 @@ function updateFollow() {
   else if (selected.dead) html = `<p class="name">${esc(titleOf(selected))}</p><p class="doing">${esc(selGoneMsg || 'It left the city.')}</p>`;
   else {
     const v = selected;
-    const kind = v.type === 'matatu' ? `Matatu, ${v.sacco.name}` : v.type === 'boda' ? 'Boda boda' : v.type === 'car' ? 'Private car' : 'County kanjo patrol';
+    const kind = v.type === 'matatu' ? `Route ${v.route.no} to ${v.route.to}, ${v.sacco.name}` : v.type === 'boda' ? 'Boda boda' : v.type === 'car' ? 'Private car' : 'County kanjo patrol';
     const board = v.type === 'matatu' ? `${v.pax} of ${v.cap}` : v.type === 'boda' ? (v.pax ? 'Rider plus one' : 'Just the rider') : v.type === 'car' ? `${v.pax} ${v.pax === 1 ? 'person' : 'people'}` : 'Two askaris';
     let extra = '';
     if (v.type === 'matatu') {
@@ -1859,9 +1955,13 @@ function updateFollow() {
       if (v.wanted) extra += `<dt>Kanjo</dt><dd>Wanted: ${esc(v.offence)}</dd>`;
     }
     html = `<p class="name">${esc(titleOf(v))}</p><p class="muted">${esc(kind)}</p><p class="doing">${esc(vehicleDoing(v))}</p>
-      <dl><dt>Road</dt><dd>${esc(cap1(v.lane.road.name))}</dd><dt>Heading to</dt><dd>${esc(nodeName(v.dest))}</dd><dt>On board</dt><dd>${esc(board)}</dd>${extra}</dl>`;
+      <dl><dt>Road</dt><dd>${esc(cap1(v.lane.road.name))}</dd><dt>Heading to</dt><dd>${esc(v.route && !v.flee && v.dest === v.route.exit ? `${v.route.to}, leaving town via ${exitRoad(v.route)}` : nodeName(v.dest))}</dd><dt>On board</dt><dd>${esc(board)}</dd>${extra}</dl>`;
   }
   if (html !== lastFollowHTML) { $('followBody').innerHTML = html; lastFollowHTML = html; }
+}
+function exitRoad(rt) {
+  const n = nodes[rt.exit];
+  return n.c === 0 || n.c === COLS - 1 ? V_NAMES[n.c] : H_NAMES[n.r];
 }
 function titleOf(v) { return v.type === 'matatu' ? `“${v.name}”` : v.type === 'boda' ? 'Boda boda' : v.type === 'car' ? 'Private car' : 'Kanjo patrol'; }
 function congestedRoad() {
@@ -1911,6 +2011,12 @@ function updateUI() {
   const rows = SACCOS.slice().sort((a, b) => b.earn - a.earn).map(s =>
     `<tr><td><span class="sw" style="background:${s.sw}"></span>${esc(s.name)}</td><td>KSh ${s.fare}</td><td>${s.carried.toLocaleString()}</td><td>${fmtMoney(s.earn)}</td></tr>`).join('');
   if ($('saccoBody').innerHTML !== rows) $('saccoBody').innerHTML = rows;
+  const rrows = ROUTES.map(r => {
+    const w = Math.floor(r.stages.reduce((a, st) => a + st.q[r.no], 0));
+    return `<tr><td><b>${esc(r.no)}</b> ${esc(r.to)}</td><td>${esc(r.stages.map(s => s.name).join(', '))}</td>` +
+      `<td${w >= 30 ? ' style="color:var(--danger)"' : ''}>${w}</td><td>${r.saccos.map(s => `<span class="sw" title="${esc(s.name)}" style="background:${s.sw}"></span>`).join('')}</td></tr>`;
+  }).join('');
+  if ($('routeBody').innerHTML !== rrows) $('routeBody').innerHTML = rrows;
   // cop hud
   if (cop.on) {
     $('hudScore').textContent = Math.floor(cop.score);
