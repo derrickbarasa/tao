@@ -14,6 +14,8 @@ It's a single HTML file with no build step and no dependencies. Open `index.html
 - **Kanjo** (county askaris) chase matatus that run reds, overload or hog a stage, and pull them over. Some matatus flee.
 - **Three rival Saccos** set their own fares and undercut each other when passengers are scarce. Riders only compare Saccos that run their route. Each person decides once per matatu, so an overpriced matatu leaves half empty, and even a route one Sacco has to itself can't charge whatever it likes.
 
+Uhuru Highway is a dual carriageway, with two lanes each way, bigger junctions and faster traffic. Through traffic uses it to get around the CBD.
+
 Traffic keeps left. Drivers route around jams with live congestion costs, queues spill back through junctions, and real gridlock can happen. Drivers stuck for 40 seconds give up and leave.
 
 ## Controls
@@ -47,6 +49,7 @@ Short puzzles with a goal and a time limit. Traffic and weather are locked, so y
 - **Rainy rush, Moi Avenue closed:** keep the city moving through an evening downpour with a main road shut.
 - **Sacco boss:** find the fare that earns Rongai Rockets more per matatu than its rivals.
 - **Clear Kencom by 8am:** unblock the roads into an overflowing stage before the morning rush peaks.
+- **Roadworks at Railways:** every road into Railways is shut, and the route 111 crowd for Ngong keeps growing. Build your own way in.
 
 Every attempt starts from the same city on the standard grid, so the result depends on what you do, not luck. Roads you've built are set aside during a challenge and come back afterwards. Completed challenges are marked in your browser.
 
@@ -57,6 +60,10 @@ At midnight you get a report on the day: passengers carried, the busiest stage a
 ## Share a city
 
 Roads you build or close are saved in the page URL. Use **Copy link to this city** to send someone your layout.
+
+## Changing things
+
+All the code is in `index.html`. A guide at the top of the script explains how the sections fit together and lists the numbers worth tweaking.
 
 ## Notes
 
