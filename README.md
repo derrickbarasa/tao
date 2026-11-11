@@ -38,6 +38,21 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser.
 
+## Challenges
+
+Short puzzles with a goal and a time limit. Traffic and weather are locked, so you have to use your tools.
+
+- **Jam buster:** clear breakdowns and get the gridlocked CBD flowing again.
+- **Rainy rush, Moi Avenue closed:** keep the city moving through an evening downpour with a main road shut.
+- **Sacco boss:** find the fare that earns Rongai Rockets more per matatu than its rivals.
+- **Clear Kencom by 8am:** unblock the roads into an overflowing stage before the morning rush peaks.
+
+Every attempt starts from the same city, so the result depends on what you do, not luck. Completed challenges are marked in your browser.
+
+## End of the day
+
+At midnight you get a report on the day: passengers carried, the busiest stage, the top Sacco, the worst jam, the low point, red lights run, crackdowns and drivers who gave up. **Today so far** shows the same report at any time.
+
 ## Share a city
 
 Roads you build or close are saved in the page URL. Use **Copy link to this city** to send someone your layout.
