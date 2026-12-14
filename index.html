@@ -86,11 +86,10 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
 .meter{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden;margin-top:4px}
 .meter i{display:block;height:100%;background:var(--good);width:0}
 .over{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg) 60%,transparent)}
-.over .box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 22px;max-width:360px;width:calc(100% - 32px)}
+.over .box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 22px;max-width:360px;width:calc(100% - 32px);max-height:calc(100% - 24px);overflow:auto}
 .over h3{font-family:var(--display);font-variation-settings:"wdth" 115,"wght" 900;font-weight:900;font-size:26px;margin:0 0 8px}
 .over dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0 0 14px}
 .over dd{margin:0;font-weight:700;text-align:right}
-.over .box{max-height:calc(100% - 24px);overflow:auto}
 @media (max-width:560px){.over h3{font-size:21px}.over .box{padding:14px 16px}.over dl{font-size:13.5px}}
 .log{list-style:none;margin:0;padding:0;font-size:13.5px;max-height:220px;overflow:auto}
 .log li{display:grid;grid-template-columns:58px 1fr;gap:6px;padding:3px 0;border-top:1px solid var(--line)}
@@ -117,7 +116,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         <button id="soundBtn" aria-pressed="false">Sound off</button>
       </div>
       <div class="mapwrap" id="mapWrap">
-        <canvas id="map" role="img" aria-label="Animated map of Nairobi’s central business district with traffic"></canvas>
+        <canvas id="map" tabindex="0" role="application" aria-label="Animated map of Nairobi’s central business district with traffic. Use the arrow keys to move the cursor and Enter to tap."></canvas>
         <div class="chip" id="clockChip">7:00am</div>
         <div class="hud" id="copHud" hidden>
           <div><b id="hudScore">0</b> points · <span id="hudTime">0:00</span> · best <span id="hudBest">0</span></div>
@@ -130,7 +129,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <div class="meter"><i id="scenMeter"></i></div>
         </div>
         <div class="over" id="modal" hidden>
-          <div class="box" role="dialog" aria-labelledby="modalTitle">
+          <div class="box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
             <h3 id="modalTitle"></h3>
             <p class="muted" id="modalText" style="margin:0 0 10px"></p>
             <dl id="modalRows"></dl>
@@ -138,7 +137,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           </div>
         </div>
         <div class="over" id="gameOver" hidden>
-          <div class="box" role="dialog" aria-labelledby="goTitle">
+          <div class="box" role="dialog" aria-modal="true" aria-labelledby="goTitle">
             <h3 id="goTitle">Gridlock wins</h3>
             <dl>
               <dt>Points</dt><dd id="goScore">0</dd>
@@ -191,7 +190,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </div>
       </section>
 
-      <section class="card follow" aria-live="polite">
+      <section class="card follow">
         <h2>Following</h2>
         <div id="followBody"><p class="muted">Tap any vehicle on the map to follow it.</p></div>
       </section>
@@ -307,10 +306,12 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   cop game       "You are the traffic cop" mode.
   popup, day     The shared modal and the end-of-day report.
   challenges     SCENARIOS: each has a seed (so every attempt starts from the same city), setup(),
-                 status(), check() and result(). setCity() builds the clean starting city.
+                 status(), check() and result(). setCity() builds the clean starting city. The player's settings
+                 and roads are saved on the way in and restored on the way out (the cop shift does the same).
+                 Open the page with ?selftest to play every challenge with no input; the console shows the results.
   rendering      Static layer (buildings, roads, labels) redrawn only when roads or the theme change; draw()
                  paints traffic, lights, weather and overlays every frame. Map colours come from CSS --m-* vars.
-  input          Taps on the map, per tool.
+  input          Taps on the map, per tool, and the keyboard cursor that taps the same way.
   sound          Synthesised hooters, siren and rain (Web Audio), off by default.
   UI             Side panel, headline, follow card, wiring of every control, then boot().
 
@@ -322,7 +323,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   boardProb()            how price-sensitive riders are
   cityFare()             the fare to Westlands and what pushes it up
   CYCLE, isGreen()       traffic light timing
-  SCENARIOS              challenge goals, traffic and seeds (re-check idle vs. a sensible strategy after changes)
+  SCENARIOS              challenge goals, traffic and seeds (after changes, run ?selftest and try a sensible strategy)
 */
 (() => {
 'use strict';
@@ -422,8 +423,8 @@ const ORIGINAL = new Set(roadMap.keys());
 // layout lives in the URL hash, e.g. #b=3-4,8-16&c=5-6 (built roads, closed roads)
 function saveLayout() {
   const pair = r => `${r.a}-${r.b}`;
-  const b = roads.filter(r => !ORIGINAL.has(rkey(r.a, r.b))).map(pair);
-  const c = roads.filter(r => !r.open).map(pair);
+  const b = roads.filter(r => !r.hidden && !ORIGINAL.has(rkey(r.a, r.b))).map(pair);
+  const c = roads.filter(r => !r.hidden && !r.open).map(pair);
   const parts = [];
   if (b.length) parts.push('b=' + b.join(','));
   if (c.length) parts.push('c=' + c.join(','));
@@ -590,6 +591,16 @@ function randomNodeWithRoad(not) {
   }
   return not === 0 ? 1 : 0;
 }
+// a matatu's next stop; if its exit is cut off it leaves town by the cheapest edge junction it can reach
+const isEdge = n => n.c === 0 || n.r === 0 || n.c === COLS - 1 || n.r === ROWS - 1;
+function routeDest(v, at) {
+  const d = v.route.path[v.pi];
+  if (v.pi < v.route.path.length - 1 || dist[at * N + d] < Infinity) return d;
+  let best = d, bd = Infinity;
+  for (const n of nodes) if (isEdge(n) && !n.stage && dist[at * N + n.id] < bd) { bd = dist[at * N + n.id]; best = n.id; }
+  return best;
+}
+const leavingTown = v => v.route && !v.flee && v.leg === 'out' && v.pi === v.route.path.length - 1;
 function pickDest(v, from) {
   if (v.type === 'matatu') {
     if (v.flee && v.chasedBy && !v.chasedBy.dead) {
@@ -597,7 +608,7 @@ function pickDest(v, from) {
       for (const s of STAGE_IDS) { const d = Math.hypot(nodes[s].x - k[0], nodes[s].y - k[1]); if (s !== from && d > bd) { bd = d; best = s; } }
       return best;
     }
-    return v.route.path[v.pi];
+    return routeDest(v, from);
   }
   if (v.type === 'kanjo' && v.target && !v.target.dead) return v.target.lane.to === from ? v.target.lane.from : v.target.lane.to;
   if (v.type === 'boda' && R() < 0.4) { let s; do s = pick(STAGE_IDS); while (s === from); return s; }
@@ -684,7 +695,7 @@ function busyRoute(sacco) {
 }
 function enterLane(v, ln, s, prev) {
   v.lane = ln; v.prev = prev; v.s = s; ln.veh.push(v);
-  if (v.route && !v.flee) v.dest = v.route.path[v.pi];
+  if (v.route && !v.flee) v.dest = routeDest(v, ln.to);
   v.served = !(v.route && !v.flee && ln.to === v.dest && nodes[ln.to].stage);
   const runP = v.flee ? .75 : v.type === 'kanjo' && v.target ? .6
     : v.type === 'boda' && cop.on ? Math.min(.45, .1 + cop.level * .05) : v.runP * (v.loud ? 1.6 : 1);
@@ -818,7 +829,8 @@ function stepVehicle(v, ln, i) {
   v.squeeze = sq;
   v.sq += ((sq ? 1 : 0) - v.sq) * .15;
   if (v.s >= L) {
-    if (v.route && v.leg === 'out' && !v.flee && ln.to === v.route.exit) { v.leaving = true; transfers.push(v); return; }
+    // matatus heading out leave at their exit, or at the edge they were sent to when the exit is cut off
+    if (v.route && v.leg === 'out' && !v.flee && (ln.to === v.route.exit || (leavingTown(v) && ln.to === v.dest && isEdge(nodes[ln.to])))) { v.leaving = true; transfers.push(v); return; }
     if (!v.next || !v.next.road.open) v.next = chooseNext(v);
     if (!v.next) { v.s = L - .01; v.v = 0; return; }
     if (nd.signal) {
@@ -899,7 +911,7 @@ function dwellStep(v, ln) {
     v.dwell = 0; v.served = true;
     // on to the next stage on the route, or out of town
     v.pi = Math.min(v.pi + 1, v.route.path.length - 1);
-    v.dest = v.route.path[v.pi];
+    v.dest = routeDest(v, ln.to);
     v.next = chooseNext(v);
   }
 }
@@ -1089,8 +1101,10 @@ function computeFlow() {
   const raw = sm > 0 ? Math.min(1, sv / sm / .72) : 1;
   flow = flow * .85 + raw * .15;
 }
+// stopped long enough to count as stranded, well past a red light
+const STRANDED = 15 * SEC;
 function towEverything() {
-  for (const v of vehicles) if (!v.dead && (v.broken || v.stuck > 180)) removeVehicle(v, 'It was towed away.');
+  for (const v of vehicles) if (!v.dead && (v.broken || (v.stuck > STRANDED && !v.dwell))) removeVehicle(v, 'It was towed away.');
 }
 function breakVehicle(v) {
   v.broken = true; v.dwell = 0; v.v = 0; v.flee = false;
@@ -1148,17 +1162,36 @@ function tick() {
 
 // ---------- traffic cop game ----------
 function setSlider(key, val) {
-  const map = { matatu: 'slMatatu', boda: 'slBoda', car: 'slCar', ped: 'slPed' };
+  const map = { matatu: 'slMatatu', boda: 'slBoda', car: 'slCar', ped: 'slPed', kanjo: 'slKanjo', jay: 'slJay', fuel: 'slFuel' };
   const el = $(map[key]);
   val = clamp(Math.round(val), +el.min, +el.max);
   sl[key] = val; el.value = val; syncOutputs();
 }
+// challenges and the cop shift change traffic, weather and fares; the player's own settings come back afterwards
+let savedCity = null;
+function saveSettings() {
+  savedCity = { sl: { ...sl }, rain: ev.rain, rushT: ev.rushT, power: ev.power, kanjo: ev.kanjo, fareWarT, manualSacco, manualFare,
+    clockMin, clockRate, timePaused };
+}
+function restoreSettings(clock) {
+  const s = savedCity;
+  if (!s) return;
+  savedCity = null;
+  for (const k in s.sl) setSlider(k, s.sl[k]);
+  Object.assign(ev, { rain: s.rain, rushT: s.rushT, power: s.power, kanjo: s.kanjo });
+  fareWarT = s.fareWarT; manualSacco = s.manualSacco; manualFare = s.manualFare;
+  if (manualSacco >= 0) SACCOS[manualSacco].fare = manualFare;
+  $('fixSacco').value = String(manualSacco); $('fixRow').hidden = manualSacco < 0; $('fixFare').value = manualFare; $('fixFareOut').textContent = manualFare;
+  if (clock) { clockMin = s.clockMin; clockRate = s.clockRate; timePaused = s.timePaused; }
+}
 function startCop() {
   if (scen.def) exitScenario();
+  if (dayPending) newDay(); // started from the end-of-day report
   $('modal').hidden = true;
+  if (!cop.on) saveSettings(); // not on "Play again"
   cop.on = true; cop.over = false; cop.t = 0; cop.score = 0; cop.low = 0; cop.level = 0; cop.jam.fill(0); cop.carried0 = stats.carried;
   ev.power = false; ev.rain = false; ev.rushT = 0;
-  for (const v of vehicles) if (v.broken || v.stuck > 120) removeVehicle(v, 'It was towed away.');
+  for (const v of vehicles) if (v.broken || v.stuck > STRANDED) removeVehicle(v, 'It was towed away.');
   setSlider('car', 30); setSlider('matatu', 20); setSlider('boda', 30);
   const tg = targets();
   for (const type of ['matatu', 'boda', 'car']) for (let g = 0; g < 400 && counts[type] > tg[type]; g++) despawnOne(type);
@@ -1207,6 +1240,7 @@ function endCop() {
 }
 function exitCop() {
   cop.on = false; cop.over = false; paused = false;
+  restoreSettings(false);
   $('gameOver').hidden = true;
   syncButtons();
 }
@@ -1214,9 +1248,9 @@ const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 const pct = x => `${Math.round(x * 100)}%`;
 
 // ---------- shared popup ----------
-let modalWasPaused = false;
+let modalWasPaused = false, modalReturn = null;
 function showModal(title, text, rows, buttons) {
-  if ($('modal').hidden) modalWasPaused = paused;
+  if ($('modal').hidden) { modalWasPaused = paused; modalReturn = document.activeElement; }
   paused = true;
   $('modalTitle').textContent = title;
   $('modalText').textContent = text;
@@ -1238,11 +1272,13 @@ function hideModal() {
   $('modal').hidden = true;
   paused = modalWasPaused;
   syncButtons();
+  if (modalReturn && modalReturn.focus) modalReturn.focus();
 }
 
 // ---------- end-of-day report ----------
-let day = null, dayNum = 1;
+let day = null, dayNum = 1, dayPending = false;
 function newDay() {
+  dayPending = false;
   day = { carried: stats.carried, reds: stats.reds, pulled: stats.pulled, gaveUp: stats.gaveUp,
     earn: SACCOS.map(s => s.earn), routes: Object.fromEntries(ROUTES.map(r => [r.no, r.carried])), roadJam: new Map(), low: 1, lowAt: '' };
   for (const st of stages) st.boarded = 0;
@@ -1276,13 +1312,15 @@ function dayRows() {
 }
 function endOfDay() {
   const n = dayNum++;
+  dayPending = true;
   log(`Midnight. Day ${n} is done.`);
   showModal(`Day ${n} in the CBD`, 'Midnight. The matatus are parked and the touts have gone home. Here’s how the day went.',
     dayRows(), [{ label: 'Start a new day', primary: true, fn: newDay }]);
 }
 
 // ---------- challenges ----------
-const scen = { def: null, t: 0, over: false, d: {}, prior: [] };
+const scen = { def: null, t: 0, over: false, d: {}, prior: null };
+let testRuns = null; // collects results while ?selftest plays the challenges
 let scenDone = new Set();
 try { scenDone = new Set(JSON.parse(localStorage.getItem('tao-challenges') || '[]')); } catch (e) { scenDone = new Set(); }
 function stallOn(ln, pos) {
@@ -1302,7 +1340,7 @@ function closeRoadBetween(c1, r1, c2, r2, locked) {
 }
 // every attempt starts from the same fresh city, so the result depends on the player, not on luck
 function setCity(levels, clock) {
-  ev.power = false; ev.rain = false; ev.rushT = 0; fareWarT = 0;
+  ev.power = false; ev.rain = false; ev.rushT = 0; ev.kanjo = true; fareWarT = 0;
   manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true;
   // challenges are played on the standard grid: the player's own roads are hidden until they leave
   for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; rd.locked = false; }
@@ -1316,7 +1354,8 @@ function setCity(levels, clock) {
   for (const n of nodes) { n.offset = (R() * CYCLE) | 0; n.lastGo = -9999; n.lastGoLane = -1; n.streak = 0; n.claimT = -1; }
   for (const st of stages) for (const k in st.q) st.q[k] = 20 / st.routes.length;
   fairFare = 60;
-  for (const [k, v] of Object.entries(levels)) setSlider(k, v);
+  // everything the challenge doesn't set goes back to the defaults, whatever the player had
+  for (const [k, v] of Object.entries({ ped: 160, kanjo: 3, jay: 2, fuel: 180, ...levels })) setSlider(k, v);
   clockMin = clock; clockRate = 1; timePaused = false; flow = 1;
   for (const st of stages) st.mul = 1;
   afterTopology();
@@ -1398,7 +1437,11 @@ const SCENARIOS = [
 function startScenario(def) {
   if (cop.on) exitCop();
   $('modal').hidden = true;
-  if (!scen.def) scen.prior = roads.filter(rd => !rd.open); // the player’s own closures, restored afterwards
+  if (!scen.def) {
+    // the player’s own city, restored afterwards
+    scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)) };
+    saveSettings();
+  }
   scen.def = def; scen.over = true; scen.d = {};
   R = mulberry32(def.seed); // each challenge always starts from the same city
   def.setup();
@@ -1420,6 +1463,7 @@ function scenTick() {
 function finishScenario(won) {
   const d = scen.def;
   scen.over = true;
+  if (testRuns) { testRuns.push({ challenge: d.name, idle: won ? 'WON' : 'lost', time: fmtDur(scen.t / SEC), ...Object.fromEntries(d.result()) }); return; }
   if (won) {
     scenDone.add(d.id);
     try { localStorage.setItem('tao-challenges', JSON.stringify([...scenDone])); } catch (e) { /* storage unavailable */ }
@@ -1432,14 +1476,28 @@ function finishScenario(won) {
     [{ label: 'Try again', primary: !won, fn: () => startScenario(d) }, { label: 'Back to the city', primary: won, fn: exitScenario }]);
 }
 function exitScenario() {
-  if (scen.def && scen.def.id === 'sacco') { manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true; }
   scen.def = null; scen.over = false;
   R = Math.random;
   for (const st of stages) st.mul = 1;
-  for (const rd of roads) { rd.hidden = false; rd.locked = false; rd.open = !scen.prior.includes(rd); }
+  restoreSettings(true);
+  // roads built during the challenge go away; the player's own come back as they were
+  const { closed, shown } = scen.prior;
+  for (const rd of roads) { rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd); }
+  for (const v of vehicles) if (!v.dead && v.lane.road.hidden) removeVehicle(v, 'It left the city.');
+  for (const p of peds) if (p.rd && p.rd.hidden) p.dead = true;
   afterTopology();
   newDay(); // a challenge rewrote the clock and the traffic, so the day report starts over
   syncButtons();
+}
+// open the page with ?selftest to play every challenge with no input: waiting should never win one
+function selfTest() {
+  testRuns = [];
+  for (const def of SCENARIOS) { startScenario(def); while (!scen.over) tick(); }
+  for (const r of testRuns) console.log('selftest: ' + Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' · '));
+  const won = testRuns.filter(r => r.idle === 'WON').map(r => r.challenge);
+  console.log(won.length ? `selftest: won with no input: ${won.join(', ')}` : 'selftest: every challenge needs the player');
+  testRuns = null;
+  exitScenario();
 }
 function fillScenPick() {
   const sel = $('scenPick'), v = sel.value || '0';
@@ -1775,6 +1833,8 @@ function draw() {
     const D = nodes[v.dest];
     c.setLineDash([3, 3]); c.lineWidth = 1.6; c.beginPath(); c.arc(D.x, D.y, 15, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
   }
+  // keyboard cursor
+  if (document.activeElement === cv) { c.strokeStyle = P.accent; c.lineWidth = 2; c.strokeRect(kbX() - 10, kbY() - 10, 20, 20); }
 }
 function drawVehicle(c, v, k, blink) {
   const cs = Math.cos(v.ga) * k, sn = Math.sin(v.ga) * k;
@@ -1782,7 +1842,7 @@ function drawVehicle(c, v, k, blink) {
   const L = v.len, w = v.w, hl = L / 2, hw = w / 2;
   if (v.type === 'boda') {
     c.fillStyle = '#1d1d22'; c.fillRect(-3, -1, 6, 2);
-    c.fillStyle = ev.rain ? '#2f6fd6' : v.color; c.beginPath(); c.arc(-.4, 0, 1.7, 0, Math.PI * 2); c.fill();
+    c.fillStyle = v.broken ? '#8b8b8b' : ev.rain ? '#2f6fd6' : v.color; c.beginPath(); c.arc(-.4, 0, 1.7, 0, Math.PI * 2); c.fill();
     return;
   }
   if (v.broken) {
@@ -1837,11 +1897,15 @@ function validTargets(a) {
     if (c < 0 || r < 0 || c >= COLS || r >= ROWS) continue;
     const b = nid(c, r), rd = roadMap.get(rkey(a, b));
     if (rd && (rd.open || rd.locked)) continue; // roadworks can't be built over
-    if (dr && dc && !rd && roadMap.get(rkey(nid(A.c + dc, A.r), nid(A.c, A.r + dr)))) continue; // would cross another bypass
+    const cross = dr && dc && !rd && roadMap.get(rkey(nid(A.c + dc, A.r), nid(A.c, A.r + dr)));
+    if (cross && !cross.hidden) continue; // would cross another bypass
     out.push(b);
   }
   return out;
 }
+// keyboard: the arrows move a cursor in half-block steps (junctions and road middles), Enter or Space taps there
+const kb = { ci: COLS - 1, ri: ROWS - 1 };
+const kbX = () => X0 + kb.ci * GX / 2, kbY = () => Y0 + kb.ri * GY / 2;
 let hintOverride = '', hintUntil = 0;
 function flashHint(t) { hintOverride = t; hintUntil = now() + 2500; }
 function handleTap(x, y, slop = 1) {
@@ -1969,8 +2033,9 @@ function syncButtons() {
   $('evPower').setAttribute('aria-pressed', String(ev.power));
   // challenges are only fair if the traffic and weather stay as set
   const inScen = !!scen.def;
-  for (const id of ['slMatatu', 'slBoda', 'slCar', 'slPed', 'slKanjo']) $(id).disabled = inScen;
-  $('evRain').disabled = inScen; $('evRush').disabled = inScen;
+  for (const id of ['slMatatu', 'slBoda', 'slCar', 'slPed', 'slKanjo', 'slJay', 'slFuel', 'jump', 'timePause']) $(id).disabled = inScen;
+  document.querySelectorAll('[data-clock]').forEach(b => { b.disabled = inScen; });
+  $('evRain').disabled = inScen; $('evRush').disabled = inScen; $('evKanjo').disabled = inScen;
   $('evPower').disabled = cop.on || inScen;
   $('fareWar').disabled = inScen; $('fixSacco').disabled = inScen; $('evTow').disabled = inScen;
   $('scenBtn').textContent = inScen ? 'Give up' : 'Start challenge';
@@ -2015,7 +2080,7 @@ function vehicleDoing(v) {
   if (v.type === 'boda' && v.squeeze && v.v > .1) return `Squeezing past traffic at ${kmh(v)} km/h`;
   if (v.racing) return `Racing a rival Sacco to the next stage at ${kmh(v)} km/h`;
   if (v.v < .05) return 'Stopped';
-  if (v.route && v.leg === 'out' && v.dest === v.route.exit) return `Heading out to ${v.route.to} at ${kmh(v)} km/h`;
+  if (leavingTown(v)) return `Heading out to ${v.route.to} at ${kmh(v)} km/h`;
   if (v.route && v.leg === 'in') return `Bringing commuters into town at ${kmh(v)} km/h`;
   return `Moving at ${kmh(v)} km/h`;
 }
@@ -2035,12 +2100,12 @@ function updateFollow() {
       if (v.wanted) extra += `<dt>Kanjo</dt><dd>Wanted: ${esc(v.offence)}</dd>`;
     }
     html = `<p class="name">${esc(titleOf(v))}</p><p class="muted">${esc(kind)}</p><p class="doing">${esc(vehicleDoing(v))}</p>
-      <dl><dt>Road</dt><dd>${esc(cap1(v.lane.road.name))}</dd><dt>Heading to</dt><dd>${esc(v.route && !v.flee && v.dest === v.route.exit ? `${v.route.to}, leaving town via ${exitRoad(v.route)}` : nodeName(v.dest))}</dd><dt>On board</dt><dd>${esc(board)}</dd>${extra}</dl>`;
+      <dl><dt>Road</dt><dd>${esc(cap1(v.lane.road.name))}</dd><dt>Heading to</dt><dd>${esc(leavingTown(v) ? `${v.route.to}, leaving town via ${exitRoad(v.dest)}` : nodeName(v.dest))}</dd><dt>On board</dt><dd>${esc(board)}</dd>${extra}</dl>`;
   }
   if (html !== lastFollowHTML) { $('followBody').innerHTML = html; lastFollowHTML = html; }
 }
-function exitRoad(rt) {
-  const n = nodes[rt.exit];
+function exitRoad(id) {
+  const n = nodes[id];
   return n.c === 0 || n.c === COLS - 1 ? V_NAMES[n.c] : H_NAMES[n.r];
 }
 function titleOf(v) { return v.type === 'matatu' ? `“${v.name}”` : v.type === 'boda' ? 'Boda boda' : v.type === 'car' ? 'Private car' : 'Kanjo patrol'; }
@@ -2184,6 +2249,24 @@ function wire() {
     const slop = Math.max(1, (e.pointerType === 'touch' ? 26 : 14) * (W / r.width) / 16);
     handleTap((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H, slop);
   });
+  cv.addEventListener('keydown', e => {
+    const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (mv) { kb.ci = clamp(kb.ci + mv[0], 0, 2 * (COLS - 1)); kb.ri = clamp(kb.ri + mv[1], 0, 2 * (ROWS - 1)); }
+    else if (e.key === 'Enter' || e.key === ' ') handleTap(kbX(), kbY(), 3);
+    else return;
+    e.preventDefault();
+  });
+  // open popups keep focus to their buttons, and Escape picks the last one ("Back to the city" where there is one)
+  document.addEventListener('keydown', e => {
+    const box = [$('modal'), $('gameOver')].find(o => !o.hidden);
+    if (!box) return;
+    const btns = [...box.querySelectorAll('button')];
+    if (e.key === 'Escape') { e.preventDefault(); btns[btns.length - 1].click(); }
+    else if (e.key === 'Tab') {
+      const i = btns.indexOf(document.activeElement);
+      if (i < 0 || i === (e.shiftKey ? 0 : btns.length - 1)) { e.preventDefault(); btns[e.shiftKey ? btns.length - 1 : 0].focus(); }
+    }
+  });
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   const onTheme = () => { readPalette(); staticDirty = true; };
   if (mq.addEventListener) mq.addEventListener('change', onTheme); else if (mq.addListener) mq.addListener(onTheme);
@@ -2220,6 +2303,7 @@ function boot() {
   newDay();
   for (let i = 0; i < 200; i++) tick();
   wire(); fillScenPick(); syncOutputs(); syncButtons(); resize(); updateUI();
+  if (/[?&]selftest\b/.test(location.search)) selfTest();
   requestAnimationFrame(frame);
 }
 boot();
