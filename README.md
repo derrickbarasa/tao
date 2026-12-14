@@ -39,6 +39,20 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 
 **Sound:** off by default. Turn it on for hooters, sirens and rain.
 
+## Daily jam
+
+Every day everyone gets the same broken city: roadworks, breakdowns, an overflowing stage and sometimes rain or rush hour. Before you start, the sim plays the day once with nobody touching anything. That's par. You have two minutes to beat par by 8 points of average flow, or a little less on days when the city is already flowing well.
+
+When you finish you get a result to paste anywhere:
+
+```
+Tao daily jam #1: 74% flow (doing nothing: 58%)
+🟩🟩🟨🟥🟩
+2 roads built · 3 tows
+```
+
+Each square is 24 seconds: green beat the target, yellow beat par, red did worse than doing nothing. You can replay as often as you like, and your best result of the day is kept in your browser.
+
 ## You are the traffic cop
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser. When you end the shift, your own sliders and events come back.
@@ -71,5 +85,6 @@ After changing a challenge, open `index.html?selftest`. It plays every challenge
 
 ## Notes
 
+- On phones the side panel is split into tabs: Play, Tools, Watch and City.
 - Light and dark mode follow your system setting. Dark mode is the city at night.
 - Street names, stages and parks are real places in Nairobi, but the layout is simplified to a 7 × 5 grid. Sacco names and matatu crews are made up.

@@ -95,6 +95,13 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
 .log li{display:grid;grid-template-columns:58px 1fr;gap:6px;padding:3px 0;border-top:1px solid var(--line)}
 .log li:first-child{border-top:0}
 .log time{color:var(--ink-2);font-variant-numeric:tabular-nums}
+#modalText{white-space:pre-line}
+.tabs{display:none}
+@media (max-width:960px){
+  .tabs{display:flex;gap:6px;position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0}
+  .tabs button{flex:1}
+  .panel > .card.off{display:none}
+}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -156,7 +163,13 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
     </section>
 
     <aside class="panel">
-      <section class="card stats" aria-label="Live stats">
+      <nav class="tabs" id="tabs" aria-label="Panel sections">
+        <button data-tab="play" aria-pressed="true">Play</button>
+        <button data-tab="tools" aria-pressed="false">Tools</button>
+        <button data-tab="watch" aria-pressed="false">Watch</button>
+        <button data-tab="city" aria-pressed="false">City</button>
+      </nav>
+      <section class="card stats" data-tab="watch" aria-label="Live stats">
         <div class="stat"><div class="v" id="sFlow">–</div><div class="k">Traffic flow</div></div>
         <div class="stat"><div class="v" id="sFare">–</div><div class="k">Fare to Westlands</div></div>
         <div class="stat"><div class="v" id="sCarried">0</div><div class="k">Passengers carried</div></div>
@@ -167,7 +180,13 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         <div class="stat"><div class="v" id="sVeh">0</div><div class="k">Vehicles on the road</div></div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="play">
+        <h2 id="dailyTitle">Daily jam</h2>
+        <p class="muted" id="dailyText"></p>
+        <div class="mini"><button class="primary" id="dailyBtn">Play today’s jam</button><button id="dailyShare" hidden>Copy my result</button></div>
+      </section>
+
+      <section class="card" data-tab="tools">
         <h2>What your tap does</h2>
         <div class="seg" role="group" aria-label="Tool">
           <button data-tool="follow" aria-pressed="true">Follow</button>
@@ -179,7 +198,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         <p class="muted" style="margin-top:6px">The link remembers the roads you’ve built and closed.</p>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="tools">
         <h2>Events</h2>
         <div class="seg">
           <button id="evRain" aria-pressed="false">Rain</button>
@@ -190,17 +209,17 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </div>
       </section>
 
-      <section class="card follow">
+      <section class="card follow" data-tab="watch">
         <h2>Following</h2>
         <div id="followBody"><p class="muted">Tap any vehicle on the map to follow it.</p></div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="watch">
         <h2>What just happened</h2>
         <ol class="log" id="logList"><li class="muted">Nothing yet. Give it a minute.</li></ol>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="city">
         <h2>Time of day</h2>
         <div style="display:flex;align-items:baseline;gap:10px"><span class="clock" id="clockBig">7:00am</span><span class="muted" id="clockPhase">Morning rush</span></div>
         <div class="mini">
@@ -227,7 +246,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="city">
         <h2>Sacco fare war</h2>
         <table>
           <thead><tr><th>Sacco</th><th>Fare</th><th>Carried</th><th>Earnings</th></tr></thead>
@@ -244,7 +263,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="city">
         <h2>Routes</h2>
         <table class="routes">
           <thead><tr><th>Route</th><th>Loads at</th><th>Waiting</th><th>Saccos</th></tr></thead>
@@ -252,20 +271,20 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </table>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="play">
         <h2>You are the traffic cop</h2>
         <p class="muted" id="copText">Automatic lights switch off. Tap junctions to choose who gets green and keep the city moving above 70% flow. It gets harder.</p>
         <div class="mini"><button id="copBtn">Start a shift</button><span class="muted" id="copBest"></span></div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="play">
         <h2>Challenges</h2>
         <div class="mini" style="margin-top:0"><label for="scenPick" class="muted">Pick one</label><select id="scenPick"></select></div>
         <p class="muted" id="scenBrief" style="margin-top:8px"></p>
         <div class="mini"><button id="scenBtn" class="primary">Start challenge</button></div>
       </section>
 
-      <section class="card">
+      <section class="card" data-tab="tools">
         <h2>Population</h2>
         <div class="row"><label for="slMatatu">Matatus</label><input type="range" id="slMatatu" min="0" max="70" value="26"><output id="oMatatu">26</output></div>
         <div class="row"><label for="slBoda">Boda bodas</label><input type="range" id="slBoda" min="0" max="120" value="40"><output id="oBoda">40</output></div>
@@ -309,11 +328,14 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  status(), check() and result(). setCity() builds the clean starting city. The player's settings
                  and roads are saved on the way in and restored on the way out (the cop shift does the same).
                  Open the page with ?selftest to play every challenge with no input; the console shows the results.
+  daily jam      makeDaily() builds a challenge from the date. startDaily() plays it once with no input to get par,
+                 then starts the real attempt; the result is stored in the browser and copied as a shareable line.
   rendering      Static layer (buildings, roads, labels) redrawn only when roads or the theme change; draw()
                  paints traffic, lights, weather and overlays every frame. Map colours come from CSS --m-* vars.
   input          Taps on the map, per tool, and the keyboard cursor that taps the same way.
   sound          Synthesised hooters, siren and rain (Web Audio), off by default.
-  UI             Side panel, headline, follow card, wiring of every control, then boot().
+  UI             Side panel (tabs on phones), headline, follow card, wiring of every control, the first-visit
+                 welcome, then boot().
 
   Good knobs to turn
   ------------------
@@ -414,6 +436,10 @@ function makeLane(rd, from, to, off) {
   lanes.push(ln); A.outL.push(ln); B.inL.push(ln);
   return ln;
 }
+// lanes on roads that exist right now; spawning and the update order use only these, so a player's hidden roads
+// can't change what a seeded challenge does
+let liveLanes = lanes;
+function refreshLanes() { liveLanes = lanes.filter(l => !l.road.hidden); }
 const isMissing = (t, a, b) => MISSING.some(m => m[0] === t && m[1] === a && m[2] === b);
 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS - 1; c++) if (!isMissing('h', r, c)) addRoad(nid(c, r), nid(c + 1, r));
 for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS - 1; r++) if (!isMissing('v', c, r)) addRoad(nid(c, r), nid(c, r + 1));
@@ -724,7 +750,7 @@ function spawnAtExit() {
 function spawn(type, fromEdge) {
   if (type === 'matatu' && fromEdge) { const v = spawnAtExit(); if (v) return v; }
   for (let t = 0; t < 10; t++) {
-    const ln = lanes[(R() * lanes.length) | 0];
+    const ln = liveLanes[(R() * liveLanes.length) | 0];
     if (!ln.road.open || ln.L < 30) continue;
     const v = makeVehicle(type);
     const s = rnd(v.len + 2, ln.L - 4);
@@ -1112,7 +1138,7 @@ function breakVehicle(v) {
   if (v.chasedBy) { v.chasedBy.target = null; v.chasedBy = null; }
 }
 function afterTopology() {
-  updateSignals(); computeRoutes(); computePedNext();
+  refreshLanes(); updateSignals(); computeRoutes(); computePedNext();
   for (const v of vehicles) if (!v.dead && v.next && !v.next.road.open) v.next = chooseNext(v);
   staticDirty = true;
   if (!scen.def) saveLayout();
@@ -1137,9 +1163,9 @@ function tick() {
   for (const p of peds) if (!p.dead) stepPed(p);
   for (const ln of lanes) if (ln.veh.length > 1) ln.veh.sort((a, b) => b.s - a.s);
   transfers.length = 0;
-  const n = lanes.length, off = T % n;
+  const n = liveLanes.length, off = T % n;
   for (let k = 0; k < n; k++) {
-    const ln = lanes[(k + off) % n], a = ln.veh;
+    const ln = liveLanes[(k + off) % n], a = ln.veh;
     for (let i = 0; i < a.length; i++) stepVehicle(a[i], ln, i);
   }
   for (const v of transfers) doTransfer(v);
@@ -1464,6 +1490,7 @@ function finishScenario(won) {
   const d = scen.def;
   scen.over = true;
   if (testRuns) { testRuns.push({ challenge: d.name, idle: won ? 'WON' : 'lost', time: fmtDur(scen.t / SEC), ...Object.fromEntries(d.result()) }); return; }
+  if (d.daily) { finishDaily(d, won); return; }
   if (won) {
     scenDone.add(d.id);
     try { localStorage.setItem('tao-challenges', JSON.stringify([...scenDone])); } catch (e) { /* storage unavailable */ }
@@ -1498,6 +1525,97 @@ function selfTest() {
   console.log(won.length ? `selftest: won with no input: ${won.join(', ')}` : 'selftest: every challenge needs the player');
   testRuns = null;
   exitScenario();
+}
+// ---------- daily jam ----------
+// everyone gets the same broken city each day; par is what doing nothing scores, and you need to beat it
+const DAILY_EPOCH = Date.UTC(2026, 11, 14);
+function dailyNumber() { const d = new Date(); return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - DAILY_EPOCH) / 864e5) + 1; }
+function segName(rd) {
+  const A = nodes[rd.a], B = nodes[rd.b];
+  return A.r === B.r ? `${H_NAMES[A.r]} between ${V_NAMES[A.c]} and ${V_NAMES[B.c]}` : `${V_NAMES[A.c]} between ${H_NAMES[A.r]} and ${H_NAMES[B.r]}`;
+}
+function makeDaily(n) {
+  return { id: 'daily', daily: true, n, name: `Daily jam #${n}`, limit: 120, warm: 300, seed: 90001 + n * 7919, par: null, brief: '',
+    setup() {
+      setCity({ car: Math.round(rnd(55, 95)), matatu: Math.round(rnd(24, 36)), boda: Math.round(rnd(35, 60)) }, R() < .5 ? 1050 : 450);
+      const bits = [];
+      if (R() < .45) { ev.rain = true; bits.push('it’s pouring'); }
+      if (R() < .35) { ev.rushT = 140 * SEC; bits.push('rush hour is starting'); }
+      const inner = rd => !rd.diag && !rd.wide && [rd.a, rd.b].every(id => nodes[id].c >= 1 && nodes[id].c <= 5);
+      const shut = [];
+      for (let i = 0, k = R() < .5 ? 1 : 2; i < k; i++) {
+        const rd = pick(roads.filter(r => r.open && inner(r)));
+        rd.open = false; rd.locked = true; shut.push(segName(rd));
+      }
+      const st = pick(stages); st.mul = 1.8;
+      const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0);
+      for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, towed: 0 };
+      this.brief = `It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
+    },
+    // five squares, one for each 24 seconds
+    tick() {
+      const d = scen.d;
+      if (scen.t % 30 === 0) { d.sum += flow; d.n++; d.segSum += flow; d.segN++; }
+      if (scen.t % (24 * SEC) === 0) { d.segs.push(d.segSum / Math.max(1, d.segN)); d.segSum = d.segN = 0; }
+    },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+    // 8 points better than par, less on days that already flow well
+    target() { return this.par + clamp((.92 - this.par) / 2, .02, .08); },
+    squares() { return scen.d.segs.map(f => f >= this.target() ? '🟩' : f >= this.par ? '🟨' : '🟥').join(''); },
+    status() { return { text: `Average flow ${pct(this.avg())}. Doing nothing gets ${pct(this.par)}, so beat ${pct(this.target())}.`, meter: this.avg() / this.target() }; },
+    check(end) { return end ? (this.par == null || this.avg() >= this.target() ? 'win' : 'lose') : null; },
+    result() { return [['Average flow', pct(this.avg())], ['Doing nothing', pct(this.par || 0)]]; } };
+}
+let dailyDef = null, dailyLog = {};
+try { dailyLog = JSON.parse(localStorage.getItem('tao-daily') || '{}'); } catch (e) { dailyLog = {}; }
+function startDaily() {
+  const n = dailyNumber();
+  if (!dailyDef || dailyDef.n !== n) dailyDef = makeDaily(n);
+  // par: play it once with no input, then start the real attempt from the same city
+  if (dailyDef.par == null) { testRuns = []; startScenario(dailyDef); while (!scen.over) tick(); dailyDef.par = dailyDef.avg(); testRuns = null; }
+  startScenario(dailyDef);
+}
+function movesText() {
+  const d = scen.d, out = [];
+  if (d.built) out.push(`${d.built} ${d.built === 1 ? 'road' : 'roads'} built`);
+  if (d.closed) out.push(`${d.closed} closed`);
+  if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
+  return out.join(' · ') || 'No moves';
+}
+// counts a player move during the daily jam
+function countMove(k) { if (scen.def && scen.def.daily && !scen.over) scen.d[k]++; }
+const pageUrl = () => location.href.split(/[?#]/)[0];
+function shareText(n, r, tries) {
+  return `Tao daily jam #${n}: ${pct(r.avg)} flow (doing nothing: ${pct(r.par)})\n${r.squares}\n${r.moves}${tries > 1 ? ` · try ${tries}` : ''}\n${pageUrl()}`;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); flashHint('Result copied. Paste it anywhere.'); }
+  catch (e) { showModal('Your result', `Copy this and share it:\n\n${text}`, [], [{ label: 'Done', primary: true }]); }
+}
+function finishDaily(d, won) {
+  const res = { avg: d.avg(), par: d.par, squares: d.squares(), won, moves: movesText() };
+  const today = dailyLog.n === d.n ? dailyLog : { n: d.n, tries: 0, best: null };
+  today.tries++;
+  if (!today.best || res.avg > today.best.avg) today.best = res;
+  dailyLog = today;
+  try { localStorage.setItem('tao-daily', JSON.stringify(dailyLog)); } catch (e) { /* storage unavailable */ }
+  log(`${d.name}: ${pct(res.avg)} flow against ${pct(d.par)} for doing nothing.`);
+  const text = shareText(d.n, res, today.tries);
+  showModal(won ? `You beat jam #${d.n}` : `Jam #${d.n} beat you`, text,
+    [['Needed', pct(d.target())], ['You got', pct(res.avg)]],
+    [{ label: 'Copy result', primary: true, fn: () => { copyText(text); exitScenario(); } },
+      { label: 'Try again', fn: startDaily }, { label: 'Back to the city', fn: exitScenario }]);
+}
+function syncDaily() {
+  const n = dailyNumber(), inDaily = !!(scen.def && scen.def.daily), t = dailyLog.n === n && dailyLog.best ? dailyLog : null;
+  $('dailyTitle').textContent = `Daily jam #${n}`;
+  $('dailyBtn').textContent = inDaily ? 'Give up' : t ? 'Play again' : 'Play today’s jam';
+  $('dailyBtn').className = inDaily ? '' : 'primary';
+  $('dailyShare').hidden = !t || inDaily;
+  $('dailyText').textContent = inDaily ? scen.def.brief
+    : t ? `Your best today: ${pct(t.best.avg)} flow ${t.best.squares}. Doing nothing gets ${pct(t.best.par)}.`
+    : 'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.';
 }
 function fillScenPick() {
   const sel = $('scenPick'), v = sel.value || '0';
@@ -1917,10 +2035,10 @@ function handleTap(x, y, slop = 1) {
   if (tool === 'follow') {
     let best = null, bd = 16 * slop;
     for (const v of vehicles) { if (v.dead) continue; const d = Math.hypot(v.gx - x, v.gy - y); if (d < bd) { bd = d; best = v; } }
-    if (best) { selected = best; selGoneMsg = ''; } else flashHint('No vehicle there. Tap right on top of one.');
+    if (best) { selected = best; selGoneMsg = ''; if (phoneTabs()) showTab('watch'); } else flashHint('No vehicle there. Tap right on top of one.');
     updateFollow();
   } else if (tool === 'break') {
-    for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); log(`Tow truck cleared a breakdown on ${v.lane.road.name}.`); flashHint('Towed away.'); return; }
+    for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); countMove('towed'); log(`Tow truck cleared a breakdown on ${v.lane.road.name}.`); flashHint('Towed away.'); return; }
     let bl = null, bd = 10 * slop, bt = 0;
     for (const ln of lanes) {
       if (!ln.road.open) continue;
@@ -1939,7 +2057,7 @@ function handleTap(x, y, slop = 1) {
     if (validTargets(buildFrom).includes(n.id)) {
       const existed = roadMap.has(rkey(buildFrom, n.id));
       const rd = addRoad(buildFrom, n.id);
-      afterTopology();
+      afterTopology(); countMove('built');
       const msg = rd.diag ? 'The new bypass is open. Watch drivers find it.' : existed ? `${rd.name} has reopened.` : `A new stretch of ${rd.name} is open.`;
       say(msg);
       buildFrom = -1;
@@ -1956,6 +2074,7 @@ function handleTap(x, y, slop = 1) {
     if (best.locked) { flashHint('Those are roadworks. They stay closed for this challenge.'); return; }
     best.open = !best.open;
     afterTopology();
+    if (!best.open) countMove('closed');
     const msg = best.open ? `${cap1(best.name)} has reopened.` : `${cap1(best.name)} is closed. Traffic is rerouting.`;
     say(msg);
   }
@@ -2052,7 +2171,14 @@ function syncButtons() {
   $('copBtn').setAttribute('aria-pressed', String(cop.on));
   $('copHud').hidden = !cop.on;
   $('copBest').textContent = cop.best ? `Best: ${cop.best} points` : '';
+  syncDaily();
   updateHint();
+}
+// on phones the side panel is split into tabs
+const phoneTabs = () => getComputedStyle($('tabs')).display !== 'none';
+function showTab(t) {
+  document.querySelectorAll('#tabs [data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === t)));
+  document.querySelectorAll('.panel > .card').forEach(c => c.classList.toggle('off', c.dataset.tab !== t));
 }
 function updateHint() {
   let t;
@@ -2195,6 +2321,14 @@ function wire() {
   $('playBtn').onclick = () => { if (cop.over || !$('modal').hidden) return; paused = !paused; syncButtons(); };
   $('dayBtn').onclick = () => showModal('Today so far', `It’s ${fmtClock(clockMin)} on day ${dayNum}. Here’s how it’s going.`,
     dayRows(), [{ label: 'Back to the city', primary: true }]);
+  $('dailyBtn').onclick = () => {
+    if (scen.def) { log(`Gave up on ${scen.def.name}.`); exitScenario(); return; }
+    // working out par takes a moment, so let the button say so first
+    $('dailyBtn').textContent = 'Setting up…'; $('dailyBtn').disabled = true;
+    setTimeout(() => { $('dailyBtn').disabled = false; startDaily(); }, 30);
+  };
+  $('dailyShare').onclick = () => copyText(shareText(dailyLog.n, dailyLog.best, dailyLog.tries));
+  document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('scenPick').onchange = () => { $('scenBrief').textContent = SCENARIOS[+$('scenPick').value].brief; };
   $('scenBtn').onclick = () => {
     if (scen.def) { log(`Gave up on ${scen.def.name}.`); exitScenario(); }
@@ -2275,6 +2409,15 @@ function wire() {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { staticDirty = true; });
 }
 
+// shown once, on the first visit
+function welcome() {
+  let seen = false;
+  try { seen = !!localStorage.getItem('tao-welcomed'); localStorage.setItem('tao-welcomed', '1'); } catch (e) { /* storage unavailable */ }
+  if (seen) return;
+  showModal('Welcome to Tao', 'A pocket Nairobi CBD, already running.\n\n• Tap a matatu to follow it.\n• Break something, close a road or build a bypass, and watch the city work around it.\n• Or take on today’s jam: the same broken city for everyone, and a score to share.',
+    [], [{ label: 'Play today’s jam', primary: true, fn: () => $('dailyBtn').click() }, { label: 'Just watch the city' }]);
+}
+
 // ---------- boot ----------
 let lastFrame = 0, acc = 0, lastUI = 0;
 function frame(t) {
@@ -2298,12 +2441,13 @@ function boot() {
   wetCv = document.createElement('canvas');
   readPalette();
   loadLayout();
-  updateSignals(); computeRoutes(); computePedNext();
+  refreshLanes(); updateSignals(); computeRoutes(); computePedNext();
   adjustPopulations(true);
   newDay();
   for (let i = 0; i < 200; i++) tick();
-  wire(); fillScenPick(); syncOutputs(); syncButtons(); resize(); updateUI();
+  wire(); fillScenPick(); showTab('play'); syncOutputs(); syncButtons(); resize(); updateUI();
   if (/[?&]selftest\b/.test(location.search)) selfTest();
+  else welcome();
   requestAnimationFrame(frame);
 }
 boot();
