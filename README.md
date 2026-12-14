@@ -11,6 +11,7 @@ It's a single HTML file with no build step and no dependencies. Open `index.html
 - **Boda bodas** squeeze along the kerb past everything except other bodas, and run red lights almost half the time.
 - **Private cars** mostly behave.
 - **Pedestrians** walk the sidewalks, queue at stages and jaywalk mid-block.
+- **Nganyas**, the loud matatus, wear neon roof art and a spoiler. Plain 14-seaters carry a roof rack. After dark, traffic leaves headlight beams and tail-light trails.
 - **Kanjo** (county askaris) chase matatus that run reds, overload or hog a stage, and pull them over. Some matatus flee.
 - **Three rival Saccos** set their own fares and undercut each other when passengers are scarce. Riders only compare Saccos that run their route. Each person decides once per matatu, so an overpriced matatu leaves half empty, and even a route one Sacco has to itself can't charge whatever it likes.
 
@@ -31,13 +32,24 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 
 **Events:** rain, rush hour, power cut, kanjo patrols and tow everything. Towing clears breakdowns and anything stuck for 15 seconds.
 
+- **VIP motorcade:** a warning banner gives you 10 seconds. Then police shut a main road (Uhuru Highway, Kenyatta Avenue, Moi Avenue or Haile Selassie Avenue), traffic on it pulls over, and cross streets are held as the convoy passes. A breakdown on the route stops the convoy dead, and kanjo go looking for matatus to blame. Tap the breakdown, with any tool, to tow it.
+- **Maandamano:** a march walks slowly down a few blocks of one street. Drivers divert through the side streets, anyone caught in it waits, and bodas get up on the pavement to creep past.
+- **Flash floods:** while it rains, blocked drains flood the low junctions near River Road. Traffic through a flooded junction crawls at 40% speed. Tap the puddle, with any tool, to send the drain crew. They need 6 seconds before the next job.
+- **Surprises:** while this is on, motorcades and marches also turn up by themselves, every few minutes on average.
+
+Motorcades, marches and floods only happen in the free city. They never happen in challenges, the daily jam or a cop shift, so those play the same way every time.
+
 **Time of day:** the clock runs from 5:30am to midnight. You can pause it, speed it up or jump to a time. Morning and evening rush bring more traffic, and late nights are quiet with pricier fares.
 
 **Sacco fare war:** start a price war, fix one Sacco's fare by hand, or move the fuel price.
 
 **Population:** sliders for matatus, bodas, cars, pedestrians, kanjo units and jaywalking.
 
-**Sound:** off by default. Turn it on for hooters, sirens and rain.
+**Sound:** off by default. Turn it on for a low city hum and boda engines that grow with the traffic, hooters, touts hooting at the stages, kanjo sirens, motorcade yelps and rain. Everything is synthesised, with no audio files.
+
+## Traffic alerts
+
+The alerts panel reports what's happening and where, using the nearest stage or landmark: Kencom, Archives, Odeon, Koja, Globe Roundabout, Tea Room, Sarova Stanley and the Uhuru Highway roundabouts. You'll see jams building, boda swarms, long stage queues, stalled vehicles backing up traffic, kanjo swoops (several pull-overs close together become one line), floods, motorcades and marches. Landmark names are also shown on the map. On a 7 × 5 grid their positions are approximate.
 
 ## Daily jam
 
@@ -46,16 +58,19 @@ Every day everyone gets the same broken city: roadworks, breakdowns, an overflow
 When you finish you get a result to paste anywhere:
 
 ```
-Tao daily jam #1: 74% flow (doing nothing: 58%)
+Tao daily jam #1: 74% flow ✅ (doing nothing: 58%)
 🟩🟩🟨🟥🟩
-2 roads built · 3 tows
+Worst junction: Kencom · 2 roads built · 3 tows
+https://…/tao/?jam
 ```
 
-Each square is 24 seconds: green beat the target, yellow beat par, red did worse than doing nothing. You can replay as often as you like, and your best result of the day is kept in your browser.
+Each square is 24 seconds: green beat the target, yellow beat par, red did worse than doing nothing. The link takes whoever opens it straight into today's jam. You can replay as often as you like, and your best result of the day is kept in your browser.
 
 ## You are the traffic cop
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser. When you end the shift, your own sliders and events come back.
+
+When the shift ends, **Copy result** gives you a card to share: your points, five squares for your flow across the shift (green above 70%, yellow above 40%, red below), how long you survived and your worst junction.
 
 ## Challenges
 
@@ -71,11 +86,11 @@ Every attempt starts from the same city on the standard grid with default settin
 
 ## End of the day
 
-At midnight you get a report on the day: passengers carried, the busiest stage and route, the top Sacco, the worst jam, the low point, red lights run, crackdowns and drivers who gave up. **Today so far** shows the same report at any time.
+At midnight you get a report on the day: passengers carried, the busiest stage and route, the top Sacco, the worst road and junction, the low point, red lights run, crackdowns and drivers who gave up. **Today so far** shows the same report at any time.
 
 ## Share a city
 
-Roads you build or close are saved in the page URL. Use **Copy link to this city** to send someone your layout.
+Your city is saved in the page URL: roads you build or close, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
 
 ## Changing things
 

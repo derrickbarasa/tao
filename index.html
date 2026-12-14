@@ -105,6 +105,15 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
 .log li{display:grid;grid-template-columns:58px 1fr;gap:6px;padding:3px 0;border-top:1px solid var(--line)}
 .log li:first-child{border-top:0}
 .log time{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.log span[data-k]::before{content:"";display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:6px;vertical-align:1px;background:var(--ink-2)}
+.log span[data-k="jam"]::before{background:var(--warn)}
+.log span[data-k="crash"]::before{background:var(--danger)}
+.log span[data-k="kanjo"]::before{background:#2f6fe0}
+.log span[data-k="weather"]::before{background:#3aa0d8}
+.log span[data-k="event"]::before{background:var(--accent)}
+.banner{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 16px);background:#1c3f99;color:#fff;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;text-align:center;pointer-events:none}
+.banner.march{background:#a8321c}
+@media (max-width:560px){.banner{font-size:12px;border-radius:10px}}
 #modalText{white-space:pre-line}
 .tabs{display:none}
 @media (max-width:960px){
@@ -145,6 +154,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <div class="muted" id="scenProgress"></div>
           <div class="meter"><i id="scenMeter"></i></div>
         </div>
+        <div class="banner" id="banner" role="status" hidden></div>
         <div class="over" id="modal" hidden>
           <div class="box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
             <h3 id="modalTitle"></h3>
@@ -163,7 +173,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
               <dt>Worst junction</dt><dd id="goWorst">–</dd>
               <dt>Best score</dt><dd id="goBest">0</dd>
             </dl>
-            <div class="seg"><button class="primary" id="goRestart">Play again</button><button id="goExit">Back to the city</button></div>
+            <div class="seg"><button class="primary" id="goRestart">Play again</button><button id="goShare">Copy result</button><button id="goExit">Back to the city</button></div>
           </div>
         </div>
       </div>
@@ -205,7 +215,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-tool="close" aria-pressed="false">Close road</button>
         </div>
         <div class="mini"><button id="shareBtn">Copy link to this city</button></div>
-        <p class="muted" style="margin-top:6px">The link remembers the roads you’ve built and closed.</p>
+        <p class="muted" style="margin-top:6px">The link remembers your roads, traffic, fuel price, events and the time of day.</p>
       </section>
 
       <section class="card" data-tab="tools">
@@ -216,7 +226,11 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button id="evPower" aria-pressed="false">Power cut</button>
           <button id="evKanjo" aria-pressed="true">Kanjo patrols</button>
           <button id="evTow">Tow everything</button>
+          <button id="evVip" aria-pressed="false">VIP motorcade</button>
+          <button id="evMarch" aria-pressed="false">Maandamano</button>
+          <button id="evSurprise" aria-pressed="true">Surprises</button>
         </div>
+        <p class="muted" style="margin-top:6px">With surprises on, motorcades and marches turn up by themselves. In the rain, low junctions flood: tap a puddle to clear the drain.</p>
       </section>
 
       <section class="card follow" data-tab="watch">
@@ -225,7 +239,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
       </section>
 
       <section class="card" data-tab="watch">
-        <h2>What just happened</h2>
+        <h2>Traffic alerts</h2>
         <ol class="log" id="logList"><li class="muted">Nothing yet. Give it a minute.</li></ol>
       </section>
 
@@ -313,12 +327,15 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   ================================
   Everything lives in one closure. Sections appear in this order (search for the "// ---------- name" headers):
 
-  constants      World size, grid spacing, road widths, street names, missing segments, stages, matatu routes
-                 (ROUTE_DEFS), Saccos, vehicle types (TYPES: length, top speed, red-light odds) and the day
-                 curve (DAY: traffic, pedestrians, stage arrivals and darkness by minute).
+  constants      World size, grid spacing, road widths, street names, missing segments, stages, landmarks,
+                 flood spots, motorcade arteries, matatu routes (ROUTE_DEFS), Saccos, vehicle types (TYPES:
+                 length, top speed, red-light odds) and the day curve (DAY: traffic, pedestrians, stage arrivals
+                 and darkness by minute).
   city graph     Junctions (nodes), roads and directed lanes. Traffic keeps left. A lane is a straight segment
                  between junction pads; vehicles ride on it by distance `s`. Uhuru Highway roads get two lanes
                  each way and a speed bonus. Stages keep one queue per route; `waiting` is their total.
+                 saveLayout()/loadLayout() keep the player's city in the URL hash. PLACE names the closest stage
+                 or landmark to each junction for the traffic alerts.
   state          Everything that changes: tick count T, vehicles, pedestrians, events (ev), slider values (sl),
                  stats, the clock, fare-war state.
   routing        Dijkstra on lane costs (length, congestion, breakdowns, speed), rerun every 20 ticks.
@@ -331,6 +348,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   kanjo          Patrols chase wanted matatus and pull them over.
   pedestrians    Sidewalk walking with a next-hop table, stage queueing and jaywalking obstacles.
   populations    Spawning and despawning towards slider targets, the city fare, Sacco pricing, traffic flow.
+  surprises      VIP motorcades, maandamano marches and flooded drains (free city only, never in a seeded run),
+                 plus watchCity(), which writes the traffic alerts, and the worst-junction tally.
   tick           One simulation step. 60 ticks is one second at 1×.
   cop game       "You are the traffic cop" mode.
   popup, day     The shared modal and the end-of-day report.
@@ -338,12 +357,14 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  status(), check() and result(). setCity() builds the clean starting city. The player's settings
                  and roads are saved on the way in and restored on the way out (the cop shift does the same).
                  Open the page with ?selftest to play every challenge with no input; the console shows the results.
+                 Anything new that runs during a challenge must not call R(), or every seeded city changes.
   daily jam      makeDaily() builds a challenge from the date. startDaily() plays it once with no input to get par,
-                 then starts the real attempt; the result is stored in the browser and copied as a shareable line.
+                 then starts the real attempt; the result is stored in the browser and copied as a shareable card.
+                 Opening the page with ?jam goes straight into today's jam.
   rendering      Static layer (buildings, roads, labels) redrawn only when roads or the theme change; draw()
                  paints traffic, lights, weather and overlays every frame. Map colours come from CSS --m-* vars.
   input          Taps on the map, per tool, and the keyboard cursor that taps the same way.
-  sound          Synthesised hooters, siren and rain (Web Audio), off by default.
+  sound          Synthesised hooters, siren, motorcade yelps, rain, city hum and boda buzz (Web Audio), off by default.
   UI             Side panel (tabs on phones), headline, follow card, wiring of every control, the first-visit
                  welcome, then boot().
 
@@ -368,6 +389,15 @@ const V_NAMES = ['Uhuru Highway', 'Kimathi Street', 'Moi Avenue', 'Accra Road', 
 // h: row, from col (c to c+1); v: col, from row (r to r+1)
 const MISSING = [['h', 0, 3], ['v', 1, 2], ['h', 2, 4], ['v', 4, 3], ['h', 3, 0], ['v', 5, 0]];
 const STAGE_DEFS = [['Kencom', 2, 1], ['Ambassadeur', 2, 2], ['Odeon', 4, 2], ['Railways', 3, 4], ['Machakos', 6, 3]];
+// named junctions for the map and the traffic alerts; on a 7 × 5 grid these are approximate
+const LANDMARK_DEFS = [['University Way roundabout', 0, 0], ['Kenyatta Avenue roundabout', 0, 1], ['Haile Selassie roundabout', 0, 4],
+  ['Sarova Stanley', 1, 1], ['Globe Roundabout', 2, 0], ['Koja', 3, 1], ['Archives', 3, 2], ['Tea Room', 3, 3]];
+// low junctions near the river that flood when it rains
+const FLOOD_SPOTS = [[4, 1], [4, 3], [5, 3], [4, 4], [6, 4]], FLOODED = .35;
+// straight roads a VIP motorcade can take: 'v' and a column, or 'h' and a row
+const ARTERIES = [['v', 0], ['h', 1], ['v', 2], ['h', 4]];
+// roof art for nganyas, picked by vehicle id so it never touches the seeded random numbers
+const NGANYA_ART = [['#ff2bd6', '#29f0ff'], ['#ffe600', '#ff3b30'], ['#39ff14', '#8a2be2'], ['#ff8c00', '#00e5ff'], ['#ffffff', '#ff1f6b']];
 const NAMES = ['Catalyst', 'Phantom', 'Mood', 'Spoiler', 'Matrix', 'Sonic', 'Gamechanger', 'Nganya Bae', 'Mavado', 'Rednation', 'Zeus', 'Moonwalker', 'Detroit', 'Spiderman', 'Kanjo Free', 'Mzuka'];
 const SACCOS = [
   { name: 'Rongai Rockets', bodies: ['#e0262f', '#f0521a', '#c2185b'], stripe: '#ffd400', sw: '#e0262f' },
@@ -415,7 +445,7 @@ const nodes = [];
 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
   nodes.push({ id: r * COLS + c, c, r, x: X0 + c * GX, y: Y0 + r * GY, roads: [], inL: [], outL: [], signal: false,
     offset: (R() * CYCLE) | 0, manual: 'H', switchT: -9999, lastGo: -9999, lastGoLane: -1, streak: 0, stage: null,
-    pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
+    landmark: null, flood: 0, vipHold: false, pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
 const nid = (c, r) => r * COLS + c;
 const roads = [], lanes = [], roadMap = new Map();
 const rkey = (a, b) => a < b ? a * 100 + b : b * 100 + a;
@@ -428,7 +458,7 @@ function addRoad(a, b) {
   const name = diag ? 'the new bypass' : A.r === B.r ? H_NAMES[A.r] : V_NAMES[A.c];
   // Uhuru Highway is a dual carriageway: two lanes each way
   const wide = !diag && A.c === 0 && B.c === 0;
-  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, lanes: [] };
+  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, lanes: [] };
   roads.push(rd); roadMap.set(k, rd); A.roads.push(rd); B.roads.push(rd);
   if (wide) rd.lanes.push(makeLane(rd, a, b, RH * 1.5), makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH * 1.5), makeLane(rd, b, a, RH / 2));
   else rd.lanes.push(makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH / 2));
@@ -442,7 +472,7 @@ function makeLane(rd, from, to, off) {
   const nx = dy, ny = -dx, extra = rd.diag ? 7 : 0, pA = A.pad + extra, pB = B.pad + extra;
   const ln = { id: lanes.length, road: rd, from, to, dx, dy, nx, ny, off, pad: pA, padB: pB, speed: rd.wide ? 1.3 : 1,
     x1: A.x + dx * pA + nx * off, y1: A.y + dy * pA + ny * off, x2: B.x - dx * pB + nx * off, y2: B.y - dy * pB + ny * off,
-    L: d - pA - pB, segLen: d, veh: [], peds: [], group: Math.abs(dx) >= Math.abs(dy) ? 'H' : 'V', cost: d, broken: 0 };
+    L: d - pA - pB, segLen: d, veh: [], peds: [], crowd: [], vip: false, group: Math.abs(dx) >= Math.abs(dy) ? 'H' : 'V', cost: d, broken: 0 };
   lanes.push(ln); A.outL.push(ln); B.inL.push(ln);
   return ln;
 }
@@ -456,14 +486,29 @@ for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS - 1; r++) if (!isMissing
 
 const ORIGINAL = new Set(roadMap.keys());
 
-// layout lives in the URL hash, e.g. #b=3-4,8-16&c=5-6 (built roads, closed roads)
-function saveLayout() {
+// the player's city lives in the URL hash, and only what differs from the defaults is written:
+// b built roads, c closed roads, p population (matatus.bodas.cars.pedestrians.kanjo.jaywalking), f fuel,
+// s a fare fixed by hand (sacco.fare), e events (r rain, o power cut, n no kanjo, h rush hour, w fare war,
+// q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link")
+// e.g. #b=3-4,8-16&c=5-6&p=40.40.45.160.3.4&e=r&t=1050
+const DEFAULT_SL = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
+const POP_KEYS = ['matatu', 'boda', 'car', 'ped', 'kanjo', 'jay'];
+function saveLayout(withClock) {
+  if (scen.def) return; // a challenge's roads aren't the player's
   const pair = r => `${r.a}-${r.b}`;
   const b = roads.filter(r => !r.hidden && !ORIGINAL.has(rkey(r.a, r.b))).map(pair);
-  const c = roads.filter(r => !r.hidden && !r.open).map(pair);
+  const c = roads.filter(r => !r.hidden && !r.open && !r.locked).map(pair);
+  // during a shift or a challenge, the player's own settings are the ones put aside
+  const s = savedCity || settingsNow();
   const parts = [];
   if (b.length) parts.push('b=' + b.join(','));
   if (c.length) parts.push('c=' + c.join(','));
+  if (POP_KEYS.some(k => s.sl[k] !== DEFAULT_SL[k])) parts.push('p=' + POP_KEYS.map(k => s.sl[k]).join('.'));
+  if (s.sl.fuel !== DEFAULT_SL.fuel) parts.push('f=' + s.sl.fuel);
+  if (s.manualSacco >= 0) parts.push(`s=${s.manualSacco}.${s.manualFare}`);
+  const e = (s.rain ? 'r' : '') + (s.power ? 'o' : '') + (s.kanjo ? '' : 'n') + (s.rushT > 0 ? 'h' : '') + (s.fareWarT > 0 ? 'w' : '') + (ev.surprise ? '' : 'q');
+  if (e) parts.push('e=' + e);
+  if (withClock) parts.push('t=' + Math.floor(s.clockMin) + (s.timePaused ? 'p' : ''));
   try { history.replaceState(null, '', parts.length ? '#' + parts.join('&') : location.pathname + location.search); } catch (e) { /* sandboxed */ }
 }
 function loadLayout() {
@@ -471,12 +516,27 @@ function loadLayout() {
   try { hash = location.hash.slice(1); } catch (e) { return; }
   for (const part of hash.split('&')) {
     const [k, v] = part.split('=');
-    if (!v || (k !== 'b' && k !== 'c')) continue;
-    for (const p of v.split(',')) {
-      const [a, b] = p.split('-').map(Number);
-      if (!(a >= 0 && a < N && b >= 0 && b < N) || a === b) continue;
-      if (k === 'b') { if (validTargets(a).includes(b)) addRoad(a, b); }
-      else { const rd = roadMap.get(rkey(a, b)); if (rd) rd.open = false; }
+    if (!v) continue;
+    if (k === 'b' || k === 'c') {
+      for (const p of v.split(',')) {
+        const [a, b] = p.split('-').map(Number);
+        if (!(a >= 0 && a < N && b >= 0 && b < N) || a === b) continue;
+        if (k === 'b') { if (validTargets(a).includes(b)) addRoad(a, b); }
+        else { const rd = roadMap.get(rkey(a, b)); if (rd) rd.open = false; }
+      }
+    } else if (k === 'p') {
+      v.split('.').forEach((x, i) => { if (POP_KEYS[i] && x !== '' && isFinite(x)) setSlider(POP_KEYS[i], +x); });
+    } else if (k === 'f' && isFinite(v)) setSlider('fuel', +v);
+    else if (k === 's') {
+      const [i, f] = v.split('.').map(Number);
+      if (i >= 0 && i < SACCOS.length && f > 0) { manualSacco = i; manualFare = clamp(round10(f), 20, 200); SACCOS[i].fare = manualFare; }
+    } else if (k === 'e') {
+      ev.rain = v.includes('r'); ev.power = v.includes('o'); ev.kanjo = !v.includes('n'); ev.surprise = !v.includes('q');
+      if (v.includes('h')) ev.rushT = 60 * SEC;
+      if (v.includes('w')) fareWarT = 30 * SEC;
+    } else if (k === 't') {
+      const m = parseInt(v, 10);
+      if (m >= 0) { clockMin = clamp(m, 0, 1439); timePaused = v.endsWith('p'); }
     }
   }
 }
@@ -512,17 +572,27 @@ function addWaiting(st, n) {
 function updateSignals() {
   for (const n of nodes) n.signal = n.roads.filter(r => r.open).length >= 3;
 }
+for (const [name, c, r] of LANDMARK_DEFS) nodes[nid(c, r)].landmark = name;
+const FLOOD_IDS = FLOOD_SPOTS.map(([c, r]) => nid(c, r));
+const namedAt = n => n.stage ? n.stage.name : n.landmark;
 function nodeName(id) {
   const n = nodes[id];
-  if (n.stage) return n.stage.name;
-  return `${V_NAMES[n.c]} at ${H_NAMES[n.r]}`;
+  return namedAt(n) || `${V_NAMES[n.c]} at ${H_NAMES[n.r]}`;
 }
+// the closest named place to a junction (a stage or landmark next door), for "near ..." in the traffic alerts
+const PLACE = nodes.map(n => {
+  if (namedAt(n)) return namedAt(n);
+  let best = null, bd = 1.01;
+  for (const m of nodes) { const d = Math.hypot(m.c - n.c, m.r - n.r); if (namedAt(m) && d <= bd && (!best || m.stage)) { bd = d; best = m; } }
+  return best ? namedAt(best) : nodeName(n.id);
+});
+const placeNear = id => PLACE[id];
 
 // ---------- state ----------
 let T = 0, vehicles = [], peds = [], anyDead = false;
 const counts = { matatu: 0, boda: 0, car: 0, kanjo: 0 };
 let paused = false, speed = 1, tool = 'follow', selected = null, selGoneMsg = '', buildFrom = -1;
-const ev = { rain: false, rushT: 0, power: false, kanjo: true };
+const ev = { rain: false, rushT: 0, power: false, kanjo: true, surprise: true };
 const sl = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
 const stats = { carried: 0, reds: 0, pulled: 0, jay: 0, gaveUp: 0 };
 let flow = 1, wF = 1;
@@ -530,20 +600,33 @@ let clockMin = 7 * 60, timePaused = false, clockRate = 1;
 let fareWarT = 0, manualSacco = -1, manualFare = 50;
 let moment = { text: '', until: 0, at: 0 };
 const transfers = [];
-const cop = { on: false, over: false, t: 0, score: 0, low: 0, level: 0, best: 0, carried0: 0, jam: new Float64Array(N) };
+const cop = { on: false, over: false, t: 0, score: 0, low: 0, level: 0, best: 0, carried0: 0, jam: new Float64Array(N), flows: [] };
 try { cop.best = +localStorage.getItem('tao-cop-best') || 0; } catch (e) { cop.best = 0; }
 
 function now() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); }
 const incidents = [];
 let logDirty = true;
-function log(text) {
+// kind colours the alert: info, jam, crash, kanjo, weather or event. An alert with the same key replaces the
+// earlier one and moves to the top, so a growing kanjo swoop stays one line.
+function log(text, kind = 'info', key = '') {
   if (incidents.length && incidents[0].text === text) return;
-  incidents.unshift({ time: fmtClock(clockMin), text });
-  if (incidents.length > 12) incidents.pop();
+  const i = key ? incidents.findIndex(x => x.key === key) : -1;
+  if (i >= 0) incidents.splice(i, 1);
+  incidents.unshift({ time: fmtClock(clockMin), text, kind, key });
+  if (incidents.length > 20) incidents.pop();
   logDirty = true;
 }
-function say(text, ms = 5000) {
-  log(text);
+// alerts about the same thing wait this many ticks before repeating
+const alertLast = new Map();
+function alertOnce(key, gap, text, kind) {
+  const t = alertLast.get(key);
+  if (t !== undefined && T - t < gap && T >= t) return false;
+  alertLast.set(key, T);
+  log(text, kind, key);
+  return true;
+}
+function say(text, ms = 5000, kind = 'info', key = '') {
+  log(text, kind, key);
   const t = now();
   if (moment.until > t && t - moment.at < 2500) return;
   moment = { text, until: t + ms, at: t };
@@ -585,7 +668,8 @@ function computeRoutes() {
     let occ = 0, b = 0;
     for (const v of ln.veh) { occ += v.len + MINGAP; if (v.broken || v.pulled > 0) b++; }
     ln.broken = b;
-    ln.cost = ln.L * (1 + 3 * Math.min(1, occ / Math.max(ln.L, 1))) / ln.speed + (b ? 2500 : 0) + 20;
+    ln.cost = ln.L * (1 + 3 * Math.min(1, occ / Math.max(ln.L, 1))) / ln.speed + (b ? 2500 : 0) + 20
+      + (ln.road.march ? 3000 : 0) + (nodes[ln.to].flood >= FLOODED ? 150 : 0);
   }
   const done = new Uint8Array(N);
   for (let t = 0; t < N; t++) {
@@ -597,7 +681,7 @@ function computeRoutes() {
       if (u < 0) break;
       done[u] = 1;
       for (const ln of nodes[u].inL) {
-        if (!ln.road.open) continue;
+        if (!ln.road.open || ln.vip) continue;
         const nd = best + ln.cost;
         if (nd < dist[ln.from * N + t]) dist[ln.from * N + t] = nd;
       }
@@ -608,7 +692,7 @@ function chooseNext(v, retry) {
   const ln = v.lane, nd = nodes[ln.to];
   let best = null, bc = Infinity, uturn = null;
   for (const o of nd.outL) {
-    if (!o.road.open) continue;
+    if (!o.road.open || o.vip) continue;
     if (o.to === ln.from) { uturn = o; continue; }
     const c = o.cost + dist[o.to * N + v.dest] + R() * 8;
     if (c < bc) { bc = c; best = o; }
@@ -696,7 +780,7 @@ function vGeom(v) {
   const f = posAt(v, v.s), b = posAt(v, v.s - v.len);
   let x = (f[0] + b[0]) / 2, y = (f[1] + b[1]) / 2;
   const ang = Math.atan2(f[1] - b[1], f[0] - b[0]);
-  const lat = (v.type === 'boda' ? v.sq * 3.4 : 0) + (v.pulled > 0 ? 3 : 0);
+  const lat = (v.type === 'boda' ? v.sq * 3.4 + v.kerb * 7 : 0) + (v.pulled > 0 || v.held ? 3 : 0);
   x += Math.sin(ang) * lat; y -= Math.cos(ang) * lat;
   v.gx = x; v.gy = y; v.ga = ang;
 }
@@ -708,7 +792,7 @@ function makeVehicle(type) {
   const v = { id: ++vid, type, len: t.len, w: t.w, vmax: t.vmax * rnd(.92, 1.08), runP: t.runP, acc: t.acc, v: 0, s: 0,
     lane: null, prev: null, next: null, dest: 0, stuck: 0, broken: false, pulled: 0, busy: 0, dwell: 0, pax: 0, cap: 14,
     served: true, runRed: false, wanted: 0, offence: '', flee: false, chasedBy: null, target: null, chaseT: 0,
-    sq: 0, squeeze: false, racing: false, dead: false, gx: 0, gy: 0, ga: 0 };
+    sq: 0, squeeze: false, racing: false, dead: false, gx: 0, gy: 0, ga: 0, brk: false, held: false, kerb: 0, alerted: false };
   if (type === 'matatu') {
     v.sacco = pick(SACCOS); v.color = pick(v.sacco.bodies); v.stripe = v.sacco.stripe; v.name = pick(NAMES);
     v.greed = (rnd(200, 620)) | 0; v.overloader = R() < .25;
@@ -746,7 +830,7 @@ function laneFree(ln, s, len) {
 // new matatus drive in from their route's edge of town
 function spawnAtExit() {
   const v = makeVehicle('matatu'), ex = nodes[v.route.exit];
-  const opts = ex.outL.filter(l => l.road.open && l.L > 30);
+  const opts = ex.outL.filter(l => l.road.open && l.L > 30 && !l.vip && !l.road.march);
   for (let t = 0; t < opts.length; t++) {
     const ln = opts[(t + ((R() * opts.length) | 0)) % opts.length], s = v.len + 2;
     if (!laneFree(ln, s, v.len)) continue;
@@ -761,7 +845,7 @@ function spawn(type, fromEdge) {
   if (type === 'matatu' && fromEdge) { const v = spawnAtExit(); if (v) return v; }
   for (let t = 0; t < 10; t++) {
     const ln = liveLanes[(R() * liveLanes.length) | 0];
-    if (!ln.road.open || ln.L < 30) continue;
+    if (!ln.road.open || ln.L < 30 || ln.vip || ln.road.march) continue;
     const v = makeVehicle(type);
     const s = rnd(v.len + 2, ln.L - 4);
     if (!laneFree(ln, s, v.len)) continue;
@@ -808,6 +892,9 @@ function stepVehicle(v, ln, i) {
   if (v.pulled > 0) { v.v = 0; v.pulled--; return; }
   if (v.busy > 0) { v.v = 0; v.busy--; return; }
   if (v.dwell > 0) { dwellStep(v, ln); return; }
+  // police have stopped everything on a motorcade's route; drivers pull over to the kerb
+  v.held = ln.vip && v.s > v.len;
+  if (v.held) { v.v = 0; return; }
   const s = v.s, L = ln.L, a = ln.veh, boda = v.type === 'boda';
   let sq = false, leader = null, lim = Infinity;
   for (let j = i - 1; j >= 0; j--) {
@@ -824,6 +911,8 @@ function stepVehicle(v, ln, i) {
   }
   if (boda && i + 1 < a.length && a[i + 1].type !== 'boda' && a[i + 1].s > s - v.len) sq = true;
   let vmax = v.vmax * wF * ln.speed;
+  // flooded junctions: everyone crawls through the water
+  if ((nodes[ln.to].flood >= FLOODED && L - s < 26) || (nodes[ln.from].flood >= FLOODED && s < 26)) vmax *= .4;
   if (v.flee) vmax *= 1.3;
   else if (v.target) vmax *= 1.22;
   v.racing = false;
@@ -842,6 +931,13 @@ function stepVehicle(v, ln, i) {
   }
   lim = Math.min(lim, vmax);
   for (const p of ln.peds) { const d = p - s; if (d > -2 && d < 70) lim = Math.min(lim, stopAt(d - 5)); }
+  // a march fills the road; bodas get up on the pavement and creep past it
+  let kerb = false;
+  for (const p of ln.crowd) {
+    const d = p - s;
+    if (d > -2 && d < 70) { if (boda) { kerb = d < 30; if (kerb) lim = Math.min(lim, .35); } else lim = Math.min(lim, stopAt(d - 5)); }
+  }
+  if (boda) v.kerb += ((kerb ? 1 : 0) - v.kerb) * .1;
   const nd = nodes[ln.to], dl = L - s;
   if (!v.served) {
     lim = Math.min(lim, stopAt(dl - 1));
@@ -859,6 +955,13 @@ function stepVehicle(v, ln, i) {
     }
   }
   if (!boda && dl < 8 && junctionBlocked(nd, ln)) lim = Math.min(lim, stopAt(dl - 1.5));
+  // police hold the cross streets while the motorcade goes through
+  if (nd.vipHold && dl < 10) lim = Math.min(lim, stopAt(dl - 1.5));
+  if (v.next && v.next.vip) {
+    if (dl < 40) v.next = chooseNext(v);
+    if (v.next && v.next.vip) lim = Math.min(lim, stopAt(dl - 1.5));
+  }
+  v.brk = v.v > lim + .01;
   if (v.v > lim) v.v = lim; else v.v = Math.min(lim, v.v + v.acc);
   v.s += v.v;
   if (v.v < .05) v.stuck++; else if (v.v > .3) v.stuck = 0;
@@ -867,7 +970,7 @@ function stepVehicle(v, ln, i) {
   if (v.s >= L) {
     // matatus heading out leave at their exit, or at the edge they were sent to when the exit is cut off
     if (v.route && v.leg === 'out' && !v.flee && (ln.to === v.route.exit || (leavingTown(v) && ln.to === v.dest && isEdge(nodes[ln.to])))) { v.leaving = true; transfers.push(v); return; }
-    if (!v.next || !v.next.road.open) v.next = chooseNext(v);
+    if (!v.next || !v.next.road.open || v.next.vip) v.next = chooseNext(v);
     if (!v.next) { v.s = L - .01; v.v = 0; return; }
     if (nd.signal) {
       if (ev.power && !cop.on) {
@@ -966,7 +1069,8 @@ function kanjoStep() {
       if (T % 30 === 0) k.dest = pickDest(k, k.lane.to);
     } else if (ev.kanjo && T % 20 === k.id % 20) {
       const a = vCenter(k);
-      let best = null, bd = 260;
+      // after a motorcade is held up, kanjo look much further for someone to blame
+      let best = null, bd = T < kanjoFury ? 560 : 260;
       for (const m of vehicles) {
         if (m.type !== 'matatu' || m.dead || !m.wanted || m.chasedBy || m.pulled || m.broken) continue;
         const b = vCenter(m), d = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -976,7 +1080,10 @@ function kanjoStep() {
         k.target = best; best.chasedBy = k; k.chaseT = 0; k.dest = pickDest(k, k.lane.to);
         best.flee = best.name === 'Kanjo Free' || R() < .45;
         siren();
-        if (best.flee) { best.dwell = 0; best.served = true; best.dest = pickDest(best, best.lane.to); }
+        if (best.flee) {
+          best.dwell = 0; best.served = true; best.dest = pickDest(best, best.lane.to);
+          alertOnce('flee', 20 * SEC, `“${best.name}” is fleeing kanjo near ${placeNear(best.lane.to)}.`, 'kanjo');
+        }
       }
     }
   }
@@ -985,8 +1092,16 @@ function pullOver(k, m) {
   m.pulled = 420; m.flee = false; m.chasedBy = null; m.wanted = 0; m.dwell = 0; m.served = true; m.v = 0;
   k.busy = 420; k.target = null; k.v = 0;
   stats.pulled++; m.sacco.earn -= 300;
-  say(`Kanjo crackdown on ${m.lane.road.name}.`);
+  // pull-overs close together in time and place are one swoop
+  const place = placeNear(m.lane.to);
+  if (swoop.place === place && T - swoop.t < 25 * SEC && T >= swoop.t) swoop.n++;
+  else Object.assign(swoop, { place, n: 1, key: `swoop-${T}` });
+  swoop.t = T;
+  const text = swoop.n > 1 ? `Kanjo swoop near ${place}: ${swoop.n} matatus pulled over.` : `Kanjo pulled over “${m.name}” on ${m.lane.road.name} near ${place}.`;
+  say(text, 4000, 'kanjo', swoop.key);
 }
+const swoop = { place: '', n: 0, t: 0, key: '' };
+let kanjoFury = 0;
 
 // ---------- pedestrians ----------
 const pedNext = new Int16Array(N * N);
@@ -1154,6 +1269,242 @@ function afterTopology() {
   if (!scen.def) saveLayout();
 }
 
+// ---------- surprises ----------
+// Motorcades, marches and flooded drains only happen in the free city. Challenges, the daily jam and the cop
+// shift have to play the same way every time, so none of this runs there.
+const freePlay = () => !scen.def && !cop.on && !testRuns;
+// a path as points with the distance travelled to each, and the point and heading at a distance along it
+function pathLine(pts) {
+  const out = [{ x: pts[0][0], y: pts[0][1], d: 0 }];
+  for (let i = 1; i < pts.length; i++) {
+    const p = out[i - 1];
+    out.push({ x: pts[i][0], y: pts[i][1], d: p.d + Math.hypot(pts[i][0] - p.x, pts[i][1] - p.y) });
+  }
+  return out;
+}
+function along(pl, d) {
+  let i = 1;
+  while (i < pl.length - 1 && pl[i].d < d) i++;
+  const a = pl[i - 1], b = pl[i], f = (d - a.d) / Math.max(1e-6, b.d - a.d);
+  return [a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)];
+}
+// junctions along a straight street from one grid line to another, or null if a stretch is missing or closed
+function straightPath(kind, i, from, to) {
+  const ids = [], step = from < to ? 1 : -1;
+  for (let k = from; ; k += step) { ids.push(kind === 'v' ? nid(i, k) : nid(k, i)); if (k === to) break; }
+  for (let j = 1; j < ids.length; j++) {
+    const rd = roadMap.get(rkey(ids[j - 1], ids[j]));
+    if (!rd || !rd.open || rd.hidden) return null;
+  }
+  return ids;
+}
+const streetName = (kind, i) => kind === 'v' ? V_NAMES[i] : H_NAMES[i];
+
+// VIP motorcade: ten seconds' warning, then police shut the road and hold the cross streets while the convoy
+// goes through. Everyone else pulls over, but a breakdown can't, and the convoy waits until it's towed.
+const vip = { phase: '', t: 0, name: '', ids: [], lanes: [], roads: [], starts: [], nodeAt: [], pl: null, pos: 0, blocker: null, held: 0, booked: 0, shutT: 0 };
+const VIP_SPEED = 2.6, VIP_UNITS = ['out', 'out', 'police', 'suv', 'suv', 'suv', 'police'], VIP_GAP = 14;
+function startMotorcade() {
+  if (vip.phase) return;
+  const opts = [];
+  for (const [kind, i] of ARTERIES) {
+    const max = (kind === 'v' ? ROWS : COLS) - 1;
+    for (const [a, b] of [[0, max], [max, 0]]) { const ids = straightPath(kind, i, a, b); if (ids) opts.push({ kind, i, ids }); }
+  }
+  if (!opts.length) { flashHint('Every main road is closed somewhere, so the motorcade went another way.'); return; }
+  const o = pick(opts), ln = [];
+  for (let j = 1; j < o.ids.length; j++) {
+    const rd = roadMap.get(rkey(o.ids[j - 1], o.ids[j]));
+    ln.push(rd.lanes.filter(l => l.from === o.ids[j - 1]).sort((x, y) => x.off - y.off)[0]); // the inside lane
+  }
+  const pl = pathLine(ln.flatMap(l => [[l.x1, l.y1], [l.x2, l.y2]]));
+  const starts = ln.map((l, j) => pl[2 * j].d);
+  const nodeAt = o.ids.map((id, j) => j < ln.length ? starts[j] - ln[j].pad : starts[j - 1] + ln[j - 1].L + ln[j - 1].padB);
+  Object.assign(vip, { phase: 'warn', t: 10 * SEC, name: streetName(o.kind, o.i), ids: o.ids, lanes: ln, roads: ln.map(l => l.road),
+    starts, nodeAt, pl, pos: -VIP_UNITS.length * VIP_GAP, blocker: null, held: 0, booked: 0 });
+  say(`VIP motorcade approaching ${vip.name} in 10 seconds. Clear the corridor!`, 4000, 'event');
+  syncButtons();
+}
+function vipTick() {
+  if (!vip.phase) return;
+  if (vip.phase === 'warn') {
+    if (--vip.t > 0) return;
+    vip.phase = 'shut'; vip.t = 4 * SEC; vip.shutT = T;
+    for (const rd of vip.roads) for (const l of rd.lanes) l.vip = true;
+    computeRoutes();
+    for (const v of vehicles) if (!v.dead && v.next && v.next.vip) v.next = chooseNext(v);
+    say(`Police have shut ${vip.name} for the motorcade. Cross traffic is being held.`, 4000, 'event');
+    return;
+  }
+  if (vip.phase === 'shut') { if (--vip.t <= 0) vip.phase = 'run'; return; }
+  const head = vip.pos, tail = head - VIP_UNITS.length * VIP_GAP;
+  let blk = null;
+  vip.lanes.forEach((l, j) => {
+    for (const v of l.veh) { const at = vip.starts[j] + v.s - v.len; if (v.broken && at > head - 4 && at - head < 16) blk = v; }
+  });
+  if (blk) {
+    if (!vip.blocker) say(`The motorcade is stuck behind a breakdown near ${placeNear(blk.lane.to)}. Tow it, fast!`, 5000, 'event');
+    vip.blocker = blk; vip.held++;
+    kanjoFury = T + 45 * SEC;
+    // kanjo look for someone to blame
+    if (vip.held % (2 * SEC) === 0) {
+      for (const v of vehicles) {
+        if (v.type !== 'matatu' || v.dead || v.wanted || v.pulled || !(vip.ids.includes(v.lane.to) || vip.ids.includes(v.lane.from))) continue;
+        markWanted(v, 'got in the way of the motorcade'); vip.booked++;
+        break;
+      }
+    }
+  } else { vip.blocker = null; vip.pos += VIP_SPEED; }
+  vip.ids.forEach((id, j) => { nodes[id].vipHold = vip.nodeAt[j] > tail - 20 && vip.nodeAt[j] < head + 160; });
+  if (tail > vip.pl[vip.pl.length - 1].d + 10) endMotorcade(true);
+}
+function endMotorcade(passed) {
+  if (!vip.phase) return;
+  const was = vip.phase;
+  vip.phase = ''; vip.blocker = null;
+  for (const rd of vip.roads) for (const l of rd.lanes) l.vip = false;
+  for (const id of vip.ids) nodes[id].vipHold = false;
+  if (passed) {
+    computeRoutes();
+    const n = vip.booked;
+    say(`The motorcade has gone. ${vip.name} reopens after ${Math.round((T - vip.shutT) / SEC)} seconds${n ? `, and kanjo are after ${n} ${n === 1 ? 'matatu' : 'matatus'} that got in the way` : ''}.`, 4500, 'event');
+  } else if (was !== 'warn' && freePlay()) computeRoutes();
+  syncButtons();
+}
+
+// Maandamano: a crowd marches slowly down three blocks of one street. Drivers divert round it, anyone caught in it
+// waits, and bodas get up on the pavement to creep past.
+const march = { on: false, name: '', ids: [], roads: [], pl: null, pos: 0, people: [] };
+const MARCH_LEN = 60, MARCH_SPEED = .13;
+function startMarch() {
+  if (march.on) return;
+  const opts = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c + 3 < COLS; c++)
+    for (const [a, b] of [[c, c + 3], [c + 3, c]]) { const ids = straightPath('h', r, a, b); if (ids) opts.push({ kind: 'h', i: r, ids }); }
+  for (let c = 1; c < COLS; c++) for (let r = 0; r + 2 < ROWS; r++)
+    for (const [a, b] of [[r, r + 2], [r + 2, r]]) { const ids = straightPath('v', c, a, b); if (ids) opts.push({ kind: 'v', i: c, ids }); }
+  if (!opts.length) { flashHint('No street is open long enough for a march.'); return; }
+  const o = pick(opts), w = RH + SWK;
+  Object.assign(march, { on: true, name: streetName(o.kind, o.i), ids: o.ids, roads: [], pos: 0,
+    pl: pathLine(o.ids.map(id => [nodes[id].x, nodes[id].y])),
+    // how the crowd looks is decoration, so it uses Math.random and leaves the simulation's numbers alone
+    people: Array.from({ length: 80 }, (_, k) => ({ u: Math.random() * MARCH_LEN, w: (Math.random() * 2 - 1) * w, col: PED_COLS[k % PED_COLS.length], ph: Math.random() * 6.3, sign: k % 9 === 0 })) });
+  say(`Maandamano on ${march.name}${marchWhere(o.ids[1])}. Matatus are diverting through the side streets.`, 5000, 'event');
+  syncButtons();
+}
+function marchTick() {
+  if (!march.on) return;
+  for (const rd of march.roads) for (const l of rd.lanes) l.crowd.length = 0;
+  march.pos += MARCH_SPEED;
+  const total = march.pl[march.pl.length - 1].d;
+  if (march.pos - MARCH_LEN > total) { endMarch(true); return; }
+  const head = Math.min(march.pos, total), tail = Math.max(0, march.pos - MARCH_LEN), cur = [];
+  for (let j = 1; j < march.ids.length; j++) {
+    const a = march.pl[j - 1].d, b = march.pl[j].d;
+    if (tail > b || head < a) continue;
+    const rd = roadMap.get(rkey(march.ids[j - 1], march.ids[j]));
+    cur.push(rd);
+    // the crowd blocks both directions from its tail to its head
+    const d0 = Math.max(tail, a), d1 = Math.min(head, b);
+    for (let d = d0; ; d += 12) {
+      const [x, y] = along(march.pl, Math.min(d, d1));
+      for (const l of rd.lanes) l.crowd.push((x - l.x1) * l.dx + (y - l.y1) * l.dy);
+      if (d >= d1) break;
+    }
+  }
+  if (cur.length !== march.roads.length || cur.some((r, k) => r !== march.roads[k])) {
+    for (const rd of march.roads) rd.march = false;
+    for (const rd of cur) rd.march = true;
+    march.roads = cur;
+    computeRoutes();
+    for (const v of vehicles) if (!v.dead && v.next && v.next.road.march) v.next = chooseNext(v);
+  }
+}
+function endMarch(done) {
+  if (!march.on) return;
+  march.on = false;
+  for (const rd of march.roads) { rd.march = false; for (const l of rd.lanes) l.crowd.length = 0; }
+  march.roads = [];
+  if (done) {
+    computeRoutes();
+    say(`The march on ${march.name} has dispersed${marchWhere(march.ids[march.ids.length - 1])}.`, 4000, 'event');
+  }
+  syncButtons();
+}
+// "near Odeon" when there's a named place close by, otherwise the cross street ("at Kenyatta Avenue")
+function marchWhere(id) {
+  const n = nodes[id], vert = nodes[march.ids[0]].c === nodes[march.ids[1]].c;
+  return PLACE[id] !== nodeName(id) || namedAt(n) ? ` near ${PLACE[id]}` : ` at ${vert ? H_NAMES[n.r] : V_NAMES[n.c]}`;
+}
+
+// Flash floods: in the rain, blocked drains fill the low junctions near the river. Traffic through a flooded
+// junction crawls at 40% speed until the player taps the puddle to send the drain crew, who then need a rest.
+let drainReady = 0;
+function floodTick() {
+  const wet = ev.rain && freePlay();
+  for (const id of FLOOD_IDS) {
+    const n = nodes[id], was = n.flood;
+    n.flood = wet && n.roads.some(r => !r.hidden) ? Math.min(1, n.flood + .003 + (id % 3) * .0015) : Math.max(0, n.flood - .02);
+    if (was < FLOODED && n.flood >= FLOODED) {
+      say(`Blocked drain flooding ${nodeName(id)}${namedAt(n) ? '' : ` near ${placeNear(id)}`}. Traffic is crawling through the water.`, 4000, 'weather');
+      computeRoutes();
+    }
+  }
+}
+function clearDrain(n) {
+  if (T < drainReady) { flashHint(`The drain crew is still busy. Ready in ${Math.ceil((drainReady - T) / SEC)} seconds.`); return; }
+  n.flood = 0; drainReady = T + 6 * SEC;
+  say(`Drain cleared at ${nodeName(n.id)}. Traffic is picking up.`, 3000, 'weather');
+  computeRoutes();
+}
+function maybeSurprise() {
+  if (!freePlay() || !ev.surprise || vip.phase || march.on || R() > .05) return;
+  if (R() < .5) startMotorcade(); else startMarch();
+}
+// a challenge or shift starts with none of this going on
+function endSurprises() {
+  endMotorcade(false); endMarch(false);
+  for (const id of FLOOD_IDS) nodes[id].flood = 0;
+  drainReady = 0; kanjoFury = 0;
+}
+
+// stopped vehicles queued into each junction; added up over a shift, a jam or a day to find the worst junction
+function addJam(arr) { for (const n of nodes) for (const ln of n.inL) for (const v of ln.veh) if (v.v < .1 && !v.dwell) arr[n.id]++; }
+function worstJunction(arr) { let w = -1, m = 0; for (let i = 0; i < N; i++) if (arr[i] > m) { m = arr[i]; w = i; } return w; }
+// the traffic alerts: every few seconds, look for something worth telling the player about
+function watchCity() {
+  let jn = null, jc = 0, bn = null, bc = 0;
+  for (const n of nodes) {
+    let stopped = 0, sq = 0;
+    for (const ln of n.inL) for (const v of ln.veh) {
+      if (v.type === 'boda') { if (v.squeeze && v.v > .1) sq++; }
+      else if (v.v < .1 && !v.dwell && !v.broken && !v.pulled && !v.busy && !v.held) stopped++;
+    }
+    if (stopped > jc) { jc = stopped; jn = n; }
+    if (sq > bc) { bc = sq; bn = n; }
+  }
+  if (jn && jc >= 7) {
+    const ln = jn.inL.reduce((a, l) => (l.veh.length > a.veh.length ? l : a));
+    alertOnce(`jam-${jn.id}`, 60 * SEC, `Jam building near ${placeNear(jn.id)}: ${jc} vehicles stuck, the worst of it on ${ln.road.name}.`, 'jam');
+  }
+  if (bn && bc >= 4) alertOnce(`boda-${bn.id}`, 90 * SEC, `Boda swarm squeezing past ${placeNear(bn.id)}.`, 'jam');
+  for (const st of stages) {
+    if (st.waiting < 45) continue;
+    const top = st.routes.reduce((a, r) => (st.q[r.no] > st.q[a.no] ? r : a));
+    alertOnce(`queue-${st.name}`, 120 * SEC, `Long queue at ${st.name}: ${Math.floor(st.waiting)} waiting, most of them for the ${top.no} to ${top.to}.`, 'jam');
+  }
+  for (const v of vehicles) {
+    if (!v.broken || v.dead || v.alerted) continue;
+    let behind = 0;
+    for (const u of v.lane.veh) if (u.s < v.s && u.v < .1) behind++;
+    if (behind < 3) continue;
+    v.alerted = true;
+    const a = placeNear(v.lane.to), b = placeNear(v.lane.from), what = v.type === 'matatu' ? 'matatu' : v.type === 'kanjo' ? 'kanjo truck' : 'car';
+    log(a === b ? `Stalled ${what} near ${a} is backing up ${v.lane.road.name}.` : `Stalled ${what} near ${a} backing up traffic toward ${b}.`, 'crash');
+  }
+  if (flow < .3 && vehicles.length > 20) alertOnce('gridlock', 120 * SEC, 'Gridlock warning: traffic across the CBD has nearly stopped.', 'jam');
+}
+
 // ---------- tick ----------
 function tick() {
   T++;
@@ -1170,6 +1521,7 @@ function tick() {
   const rate = .017 * d.stage * (ev.rain ? 1.8 : 1) * (ev.rushT > 0 ? 2 : 1);
   for (const st of stages) addWaiting(st, rate * st.mul * rnd(.5, 1.5));
   pedObstacles();
+  marchTick();
   for (const p of peds) if (!p.dead) stepPed(p);
   for (const ln of lanes) if (ln.veh.length > 1) ln.veh.sort((a, b) => b.s - a.s);
   transfers.length = 0;
@@ -1180,6 +1532,10 @@ function tick() {
   }
   for (const v of transfers) doTransfer(v);
   kanjoStep();
+  vipTick();
+  if (T % 30 === 0) floodTick();
+  if (T % 300 === 0 && !testRuns) watchCity();
+  if (T % 600 === 0) maybeSurprise();
   if (T % 15 === 0) computeFlow();
   if (T % 30 === 0) {
     for (const v of vehicles) {
@@ -1205,9 +1561,12 @@ function setSlider(key, val) {
 }
 // challenges and the cop shift change traffic, weather and fares; the player's own settings come back afterwards
 let savedCity = null;
-function saveSettings() {
-  savedCity = { sl: { ...sl }, rain: ev.rain, rushT: ev.rushT, power: ev.power, kanjo: ev.kanjo, fareWarT, manualSacco, manualFare,
-    clockMin, clockRate, timePaused };
+const settingsNow = () => ({ sl: { ...sl }, rain: ev.rain, rushT: ev.rushT, power: ev.power, kanjo: ev.kanjo, fareWarT, manualSacco, manualFare,
+  clockMin, clockRate, timePaused });
+function saveSettings() { savedCity = settingsNow(); }
+function syncFareUI() {
+  if (manualSacco >= 0) SACCOS[manualSacco].fare = manualFare;
+  $('fixSacco').value = String(manualSacco); $('fixRow').hidden = manualSacco < 0; $('fixFare').value = manualFare; $('fixFareOut').textContent = manualFare;
 }
 function restoreSettings(clock) {
   const s = savedCity;
@@ -1216,8 +1575,7 @@ function restoreSettings(clock) {
   for (const k in s.sl) setSlider(k, s.sl[k]);
   Object.assign(ev, { rain: s.rain, rushT: s.rushT, power: s.power, kanjo: s.kanjo });
   fareWarT = s.fareWarT; manualSacco = s.manualSacco; manualFare = s.manualFare;
-  if (manualSacco >= 0) SACCOS[manualSacco].fare = manualFare;
-  $('fixSacco').value = String(manualSacco); $('fixRow').hidden = manualSacco < 0; $('fixFare').value = manualFare; $('fixFareOut').textContent = manualFare;
+  syncFareUI();
   if (clock) { clockMin = s.clockMin; clockRate = s.clockRate; timePaused = s.timePaused; }
 }
 function startCop() {
@@ -1225,8 +1583,9 @@ function startCop() {
   if (dayPending) newDay(); // started from the end-of-day report
   $('modal').hidden = true;
   if (!cop.on) saveSettings(); // not on "Play again"
-  cop.on = true; cop.over = false; cop.t = 0; cop.score = 0; cop.low = 0; cop.level = 0; cop.jam.fill(0); cop.carried0 = stats.carried;
+  cop.on = true; cop.over = false; cop.t = 0; cop.score = 0; cop.low = 0; cop.level = 0; cop.jam.fill(0); cop.flows = []; cop.carried0 = stats.carried;
   ev.power = false; ev.rain = false; ev.rushT = 0;
+  endSurprises();
   for (const v of vehicles) if (v.broken || v.stuck > STRANDED) removeVehicle(v, 'It was towed away.');
   setSlider('car', 30); setSlider('matatu', 20); setSlider('boda', 30);
   const tg = targets();
@@ -1253,22 +1612,22 @@ function copTick() {
   }
   if (cop.level >= 2 && cop.t % (14 * SEC) === 0) {
     const cands = vehicles.filter(v => !v.dead && !v.broken && v.type !== 'boda' && v.type !== 'kanjo');
-    if (cands.length) { const v = pick(cands); breakVehicle(v); say(`Breakdown on ${v.lane.road.name}.`); }
+    if (cands.length) { const v = pick(cands); breakVehicle(v); say(`Breakdown on ${v.lane.road.name} near ${placeNear(v.lane.to)}.`, 5000, 'crash'); }
   }
-  if (T % 30 === 0) for (const n of nodes) for (const ln of n.inL) for (const v of ln.veh) if (v.v < .1 && !v.dwell) cop.jam[n.id]++;
+  if (T % 30 === 0) { addJam(cop.jam); cop.flows.push(flow); }
 }
 function endCop() {
   cop.over = true; paused = true;
   const score = Math.floor(cop.score);
   if (score > cop.best) { cop.best = score; try { localStorage.setItem('tao-cop-best', String(score)); } catch (e) { /* storage unavailable */ } }
-  let worst = 0;
-  for (let i = 1; i < N; i++) if (cop.jam[i] > cop.jam[worst]) worst = i;
+  const w = worstJunction(cop.jam), worst = w >= 0 ? nodeName(w) : 'Nowhere';
   $('goScore').textContent = score;
   $('goTime').textContent = fmtDur(cop.t / SEC);
   $('goCarried').textContent = (stats.carried - cop.carried0).toLocaleString();
-  $('goWorst').textContent = nodeName(worst);
+  $('goWorst').textContent = worst;
   $('goBest').textContent = cop.best;
-  log(`Shift over after ${fmtDur(cop.t / SEC)} with ${score} points. Worst junction: ${nodeName(worst)}.`);
+  cop.result = { score, time: fmtDur(cop.t / SEC), worst, squares: flowSquares(cop.flows, f => f >= .7 ? '🟩' : f >= .4 ? '🟨' : '🟥') };
+  log(`Shift over after ${fmtDur(cop.t / SEC)} with ${score} points. Worst junction: ${worst}.`);
   $('goTitle').textContent = score >= cop.best && score > 0 ? 'New best shift' : 'Gridlock wins';
   $('gameOver').hidden = false;
   syncButtons();
@@ -1277,11 +1636,24 @@ function endCop() {
 function exitCop() {
   cop.on = false; cop.over = false; paused = false;
   restoreSettings(false);
+  saveLayout();
   $('gameOver').hidden = true;
   syncButtons();
 }
+function copShareText(r) {
+  return `Tao traffic cop: ${r.score} points\n${r.squares}\nSurvived ${r.time} · Worst junction: ${r.worst}\n${pageUrl()}`;
+}
 const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = x => `${Math.round(x * 100)}%`;
+// up to five squares for a run, each one the average flow over a fifth of it
+function flowSquares(samples, square) {
+  const n = Math.min(5, samples.length), out = [];
+  for (let i = 0; i < n; i++) {
+    const a = samples.slice(Math.floor(i * samples.length / n), Math.floor((i + 1) * samples.length / n));
+    out.push(square(a.reduce((x, y) => x + y, 0) / a.length));
+  }
+  return out.join('');
+}
 
 // ---------- shared popup ----------
 let modalWasPaused = false, modalReturn = null;
@@ -1316,7 +1688,7 @@ let day = null, dayNum = 1, dayPending = false;
 function newDay() {
   dayPending = false;
   day = { carried: stats.carried, reds: stats.reds, pulled: stats.pulled, gaveUp: stats.gaveUp,
-    earn: SACCOS.map(s => s.earn), routes: Object.fromEntries(ROUTES.map(r => [r.no, r.carried])), roadJam: new Map(), low: 1, lowAt: '' };
+    earn: SACCOS.map(s => s.earn), routes: Object.fromEntries(ROUTES.map(r => [r.no, r.carried])), roadJam: new Map(), nodeJam: new Float64Array(N), low: 1, lowAt: '' };
   for (const st of stages) st.boarded = 0;
 }
 function trackDay() {
@@ -1326,6 +1698,7 @@ function trackDay() {
     for (const v of ln.veh) if (v.v < .3 && !v.dwell && !v.broken && !v.pulled && !v.busy) n++;
     if (n) day.roadJam.set(ln.road.name, (day.roadJam.get(ln.road.name) || 0) + n);
   }
+  addJam(day.nodeJam);
   if (vehicles.length > 10 && flow < day.low) { day.low = flow; day.lowAt = fmtClock(clockMin); }
 }
 function dayRows() {
@@ -1334,12 +1707,14 @@ function dayRows() {
   const top = gains.indexOf(Math.max(...gains));
   let jam = '', jn = 0;
   for (const [k, n] of day.roadJam) if (n > jn) { jn = n; jam = k; }
+  const wj = worstJunction(day.nodeJam);
   return [
     ['Passengers carried', (stats.carried - day.carried).toLocaleString()],
     ['Busiest stage', `${busiest.name}, ${busiest.boarded.toLocaleString()} boarded`],
     ['Busiest route', (() => { const r = ROUTES.reduce((a, b) => (b.carried - day.routes[b.no] > a.carried - day.routes[a.no] ? b : a)); return `${r.no} to ${r.to}, ${(r.carried - day.routes[r.no]).toLocaleString()} carried`; })()],
     ['Top Sacco', `${SACCOS[top].name}, ${fmtMoney(gains[top])}`],
-    ['Worst jam', jam ? cap1(jam) : 'Nowhere, somehow'],
+    ['Worst road', jam ? cap1(jam) : 'Nowhere, somehow'],
+    ['Worst junction', wj >= 0 ? nodeName(wj) : 'Nowhere, somehow'],
     ['Low point', day.lowAt ? `${pct(day.low)} flow at ${day.lowAt}` : 'None worth mentioning'],
     ['Red lights run', (stats.reds - day.reds).toLocaleString()],
     ['Matatus pulled over', String(stats.pulled - day.pulled)],
@@ -1362,13 +1737,13 @@ try { scenDone = new Set(JSON.parse(localStorage.getItem('tao-challenges') || '[
 function stallOn(ln, pos) {
   let cand = null, cd = 14;
   for (const u of ln.veh) { const dd = Math.abs(u.s - u.len / 2 - pos); if (dd < cd) { cd = dd; cand = u; } }
-  if (cand) { breakVehicle(cand); return true; }
+  if (cand) { breakVehicle(cand); return cand; }
   const s = clamp(pos + 5.5, 12, ln.L - 1);
-  if (!laneFree(ln, s, 11)) return false;
+  if (!laneFree(ln, s, 11)) return null;
   const v = makeVehicle('car');
   v.dest = pickDest(v, ln.from); enterLane(v, ln, s, null);
   vehicles.push(v); counts.car++; breakVehicle(v);
-  return true;
+  return v;
 }
 function closeRoadBetween(c1, r1, c2, r2, locked) {
   const rd = roadMap.get(rkey(nid(c1, r1), nid(c2, r2)));
@@ -1376,6 +1751,7 @@ function closeRoadBetween(c1, r1, c2, r2, locked) {
 }
 // every attempt starts from the same fresh city, so the result depends on the player, not on luck
 function setCity(levels, clock) {
+  endSurprises();
   ev.power = false; ev.rain = false; ev.rushT = 0; ev.kanjo = true; fareWarT = 0;
   manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true;
   // challenges are played on the standard grid: the player's own roads are hidden until they leave
@@ -1560,13 +1936,13 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, towed: 0 };
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, towed: 0, jam: new Float64Array(N) };
       this.brief = `It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
     tick() {
       const d = scen.d;
-      if (scen.t % 30 === 0) { d.sum += flow; d.n++; d.segSum += flow; d.segN++; }
+      if (scen.t % 30 === 0) { d.sum += flow; d.n++; d.segSum += flow; d.segN++; addJam(d.jam); }
       if (scen.t % (24 * SEC) === 0) { d.segs.push(d.segSum / Math.max(1, d.segN)); d.segSum = d.segN = 0; }
     },
     avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
@@ -1596,15 +1972,18 @@ function movesText() {
 // counts a player move during the daily jam
 function countMove(k) { if (scen.def && scen.def.daily && !scen.over) scen.d[k]++; }
 const pageUrl = () => location.href.split(/[?#]/)[0];
+// the link in a shared result opens straight into today's jam
 function shareText(n, r, tries) {
-  return `Tao daily jam #${n}: ${pct(r.avg)} flow (doing nothing: ${pct(r.par)})\n${r.squares}\n${r.moves}${tries > 1 ? ` · try ${tries}` : ''}\n${pageUrl()}`;
+  const tail = [r.worst ? `Worst junction: ${r.worst}` : '', r.moves, tries > 1 ? `try ${tries}` : ''].filter(Boolean).join(' · ');
+  return `Tao daily jam #${n}: ${pct(r.avg)} flow ${r.won ? '✅' : '❌'} (doing nothing: ${pct(r.par)})\n${r.squares}\n${tail}\n${pageUrl()}?jam`;
 }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); flashHint('Result copied. Paste it anywhere.'); }
   catch (e) { showModal('Your result', `Copy this and share it:\n\n${text}`, [], [{ label: 'Done', primary: true }]); }
 }
 function finishDaily(d, won) {
-  const res = { avg: d.avg(), par: d.par, squares: d.squares(), won, moves: movesText() };
+  const wj = worstJunction(scen.d.jam);
+  const res = { avg: d.avg(), par: d.par, squares: d.squares(), won, moves: movesText(), worst: wj >= 0 ? nodeName(wj) : '' };
   const today = dailyLog.n === d.n ? dailyLog : { n: d.n, tries: 0, best: null };
   today.tries++;
   if (!today.best || res.avg > today.best.avg) today.best = res;
@@ -1843,6 +2222,38 @@ function draw() {
       c.fillStyle = col; c.beginPath(); c.arc(ln.x2 + ln.nx * e, ln.y2 + ln.ny * e, 1.9, 0, Math.PI * 2); c.fill();
     }
   }
+  // flooded junctions
+  for (const id of FLOOD_IDS) {
+    const n = nodes[id];
+    if (n.flood < .08) continue;
+    const r = n.pad + 2 + n.flood * 12;
+    c.globalAlpha = .55 * Math.min(1, n.flood / FLOODED); c.fillStyle = P.dark ? '#2c5d8f' : '#5d9fd6';
+    c.beginPath(); c.ellipse(n.x, n.y, r * 1.15, r * .8, 0, 0, Math.PI * 2); c.fill();
+    if (n.flood >= FLOODED) {
+      c.globalAlpha = .55; c.strokeStyle = '#d6ecff'; c.lineWidth = .7;
+      for (const [dx, dy, o] of [[-4, 2, 0], [5, -3, 25]]) {
+        const ph = ((T + o) % 50) / 50;
+        c.beginPath(); c.ellipse(n.x + dx, n.y + dy, 2 + ph * 7, 1.4 + ph * 4.5, 0, 0, Math.PI * 2); c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
+  }
+  // the motorcade's route: flashing while it's coming, then shut, with police at the held junctions
+  if (vip.phase) {
+    const warn = vip.phase === 'warn';
+    c.strokeStyle = warn ? `rgba(60,120,255,${.2 + .2 * Math.sin(now() / 160)})` : 'rgba(60,120,255,.26)';
+    c.lineWidth = 2 * vip.roads[0].rh + 6;
+    if (warn) c.setLineDash([12, 8]);
+    c.beginPath();
+    vip.ids.forEach((id, j) => { const n = nodes[id]; if (j) c.lineTo(n.x, n.y); else c.moveTo(n.x, n.y); });
+    c.stroke(); c.setLineDash([]);
+    if (!warn) for (const id of vip.ids) {
+      const n = nodes[id];
+      if (!n.vipHold && vip.phase !== 'shut') continue;
+      c.fillStyle = blink ? '#2a6bff' : '#ffffff';
+      c.beginPath(); c.arc(n.x + n.pad + 2, n.y - n.pad - 2, 2.2, 0, Math.PI * 2); c.fill();
+    }
+  }
   // stage crowds
   for (const st of stages) {
     const n = nodes[st.node], cnt = Math.floor(st.waiting), dir = st.right ? -1 : 1;
@@ -1863,7 +2274,20 @@ function draw() {
   }
   // vehicles
   for (const v of vehicles) { if (!v.dead) { vGeom(v); drawVehicle(c, v, k, blink); } }
+  if (vip.phase === 'run') drawConvoy(c, k, blink);
   c.setTransform(k, 0, 0, k, 0, 0);
+  // the march
+  if (march.on) {
+    const total = march.pl[march.pl.length - 1].d;
+    for (const p of march.people) {
+      const d = march.pos - p.u;
+      if (d < 0 || d > total) continue;
+      const [x, y, a] = along(march.pl, d), w = p.w + Math.sin(T * .15 + p.ph) * .7;
+      const px = x - Math.sin(a) * w, py = y + Math.cos(a) * w;
+      c.fillStyle = p.col; c.fillRect(px - 1.3, py - 1.3, 2.6, 2.6);
+      if (p.sign) { c.fillStyle = '#ffffff'; c.fillRect(px - 2.5, py - 4.6, 5, 2.4); }
+    }
+  }
   for (const v of vehicles) {
     if (!v.broken || v.dead) continue;
     const p = posAt(v, v.s - v.len - 6);
@@ -1888,11 +2312,28 @@ function draw() {
       const fx = v.gx + Math.cos(v.ga) * (v.len / 2 + 5), fy = v.gy + Math.sin(v.ga) * (v.len / 2 + 5), sz = v.type === 'boda' ? 9 : 14;
       c.globalAlpha = la * .7; c.drawImage(hg, fx - sz / 2, fy - sz / 2, sz, sz);
       if (v.type === 'matatu') { c.globalAlpha = la * .55; c.drawImage(glow(v.stripe), v.gx - 13, v.gy - 13, 26, 26); }
-      if (v.v < .1) {
+      if (v.v < .1 || v.brk) {
         const bx = v.gx - Math.cos(v.ga) * (v.len / 2 + 1), by = v.gy - Math.sin(v.ga) * (v.len / 2 + 1);
         c.globalAlpha = la * .8; c.drawImage(glow('rgba(255,40,30,.95)'), bx - 4, by - 4, 8, 8);
       }
     }
+    // headlight beams ahead and tail-light trails behind, one path each so a full city stays cheap
+    c.lineCap = 'round';
+    c.globalAlpha = la * .2; c.strokeStyle = '#fff0c8'; c.lineWidth = 3.4; c.beginPath();
+    for (const v of vehicles) {
+      if (v.dead || v.broken || v.held || v.pulled) continue;
+      const ca = Math.cos(v.ga), sa = Math.sin(v.ga), fx = v.gx + ca * v.len / 2, fy = v.gy + sa * v.len / 2;
+      c.moveTo(fx, fy); c.lineTo(fx + ca * (v.type === 'boda' ? 8 : 13), fy + sa * (v.type === 'boda' ? 8 : 13));
+    }
+    c.stroke();
+    c.globalAlpha = la * .5; c.strokeStyle = '#ff3a2a'; c.lineWidth = 1.3; c.beginPath();
+    for (const v of vehicles) {
+      if (v.dead || v.broken || v.v < .5) continue;
+      const ca = Math.cos(v.ga), sa = Math.sin(v.ga), bx = v.gx - ca * v.len / 2, by = v.gy - sa * v.len / 2, tl = v.v * 8;
+      c.moveTo(bx, by); c.lineTo(bx - ca * tl, by - sa * tl);
+    }
+    c.stroke();
+    c.lineCap = 'butt';
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   }
   for (const v of vehicles) if (v.broken && !v.dead && blink) { c.globalAlpha = .6; c.drawImage(glow('rgba(255,150,0,.9)'), v.gx - 10, v.gy - 10, 20, 20); c.globalAlpha = 1; }
@@ -1920,6 +2361,15 @@ function draw() {
     c.strokeStyle = P.dark ? 'rgba(255,255,255,.15)' : 'rgba(0,0,0,.15)'; c.lineWidth = .6; c.stroke();
     c.textAlign = 'left'; c.fillStyle = P.text; c.fillText(nm, x + 6, y + 7.5);
     c.fillStyle = cnt >= 40 ? P.danger : P.accent; c.fillText(num, x + 10 + w1, y + 7.5);
+  }
+  // landmarks, tucked into the block corner beside their junction
+  c.font = `italic 600 7.5px ${FONT}`;
+  for (const n of nodes) {
+    if (!n.landmark || !n.roads.some(r => !r.hidden)) continue;
+    const w = c.measureText(n.landmark).width + 8, x = n.c === COLS - 1 ? n.x - n.pad - 4 - w : n.x + n.pad + 4, y = n.y + n.pad + 4;
+    c.globalAlpha = .8; c.fillStyle = P.label; rrect(c, x, y, w, 11, 5.5); c.fill();
+    c.globalAlpha = .85; c.fillStyle = P.text; c.fillText(n.landmark, x + 4, y + 6);
+    c.globalAlpha = 1;
   }
   // cop mode junction controls
   if (cop.on) {
@@ -1981,7 +2431,21 @@ function drawVehicle(c, v, k, blink) {
   }
   if (v.type === 'matatu') {
     c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
-    c.fillStyle = v.stripe; c.fillRect(-hl + 1, -.8, L - 2, 1.6); c.fillRect(-hl, -hw, L, .9); c.fillRect(-hl, hw - .9, L, .9);
+    if (v.loud) {
+      // nganya: graffiti roof art in two neon colours, a rear spoiler and the Sacco stripe down the sides
+      const [a1, a2] = NGANYA_ART[v.id % NGANYA_ART.length];
+      c.fillStyle = a1; c.fillRect(-hl + 2, -hw + 1.1, L - 6, w - 2.2);
+      c.fillStyle = a2;
+      for (let x = -hl + 3; x < hl - 5; x += 3.2) { c.beginPath(); c.moveTo(x, hw - 1.1); c.lineTo(x + 1.4, hw - 1.1); c.lineTo(x + 2.6, -hw + 1.1); c.lineTo(x + 1.2, -hw + 1.1); c.fill(); }
+      c.fillStyle = v.stripe; c.fillRect(-hl, -hw, L, .9); c.fillRect(-hl, hw - .9, L, .9);
+      c.fillStyle = '#0d0d12'; c.fillRect(-hl - .9, -hw - .4, 1.3, w + .8);
+    } else {
+      // a plain 14-seater: Sacco stripe and a roof rack
+      c.fillStyle = v.stripe; c.fillRect(-hl + 1, -.8, L - 2, 1.6); c.fillRect(-hl, -hw, L, .9); c.fillRect(-hl, hw - .9, L, .9);
+      c.strokeStyle = 'rgba(15,15,20,.55)'; c.lineWidth = .45;
+      c.strokeRect(-hl + 2, -hw + 1.5, L * .55, w - 3);
+      for (let x = -hl + 4; x < -hl + 2 + L * .55; x += 2.2) { c.beginPath(); c.moveTo(x, -hw + 1.5); c.lineTo(x, hw - 1.5); c.stroke(); }
+    }
     c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .8, 2.3, w - 1.6); c.fillRect(-hl + .4, -hw + 1.2, 1, w - 2.4);
     if (v.dwell > 0 && blink) { c.fillStyle = '#ffb000'; c.fillRect(hl - 2, -hw - 1.3, 2, 1.3); c.fillRect(-hl, -hw - 1.3, 2, 1.3); }
     if (v.dwell > 0) {
@@ -2004,6 +2468,30 @@ function drawVehicle(c, v, k, blink) {
   c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
   c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(-hl + 2.5, -hw + .9, L - 5, w - 1.8);
   c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .7, 2, w - 1.4);
+}
+// outriders up front, then police and black SUVs, all flashing
+function drawConvoy(c, k, blink) {
+  const end = vip.pl[vip.pl.length - 1].d;
+  VIP_UNITS.forEach((u, i) => {
+    const d = vip.pos - i * VIP_GAP;
+    if (d < 0 || d > end) return;
+    const [x, y, a] = along(vip.pl, d), cs = Math.cos(a) * k, sn = Math.sin(a) * k;
+    c.setTransform(cs, sn, -sn, cs, x * k, y * k);
+    if (u === 'out') {
+      c.fillStyle = '#1d1d22'; c.fillRect(-3.2, -1.1, 6.4, 2.2);
+      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(-.4, 0, 1.8, 0, Math.PI * 2); c.fill();
+      c.fillStyle = (blink ^ (i % 2)) ? '#2a6bff' : '#ff2a2a'; c.fillRect(2, -.7, 1.2, 1.4);
+      return;
+    }
+    const L = u === 'suv' ? 12 : 11, hw = u === 'suv' ? 3 : 2.7;
+    c.fillStyle = u === 'suv' ? '#0c0c10' : '#f1f1ec'; c.fillRect(-L / 2, -hw, L, 2 * hw);
+    c.fillStyle = u === 'suv' ? '#3a3d48' : '#15161c'; c.fillRect(L / 2 - 3.2, -hw + .7, 2.2, 2 * hw - 1.4);
+    if (u === 'police') { c.fillStyle = '#1f4fd0'; c.fillRect(-L / 2, -.8, L, 1.6); }
+    else { c.fillStyle = '#c8102e'; c.fillRect(L / 2 - .6, -hw - 1.2, .6, 1.2); c.fillStyle = '#006b3f'; c.fillRect(L / 2 - .6, hw, .6, 1.2); } // little flags
+    c.fillStyle = blink ? '#2a6bff' : '#ff2a2a'; c.fillRect(-1, -hw + .5, 2, hw - .5);
+    c.fillStyle = blink ? '#ff2a2a' : '#2a6bff'; c.fillRect(-1, 0, 2, hw - .5);
+  });
+  c.setTransform(k, 0, 0, k, 0, 0);
 }
 
 // ---------- input ----------
@@ -2042,13 +2530,22 @@ function handleTap(x, y, slop = 1) {
     const n = nearestNode(x, y, 24 * slop, n => n.signal);
     if (n) { n.manual = n.manual === 'H' ? 'V' : n.manual === 'V' ? 'X' : 'H'; n.switchT = T; return; }
   }
+  // whatever the tool, a tap on a puddle sends the drain crew, and a tap on the breakdown holding up a motorcade tows it
+  const b = vip.blocker;
+  if (b && !b.dead && Math.hypot(b.gx - x, b.gy - y) < 16 * slop) {
+    removeVehicle(b, 'It was towed out of the motorcade’s way.'); vip.blocker = null;
+    log(`Tow truck cleared the motorcade’s way near ${placeNear(b.lane.to)}.`, 'event'); flashHint('Towed. The motorcade is moving again.');
+    return;
+  }
+  const pud = nearestNode(x, y, 22 * slop, n => n.flood >= FLOODED);
+  if (pud) { clearDrain(pud); return; }
   if (tool === 'follow') {
     let best = null, bd = 16 * slop;
     for (const v of vehicles) { if (v.dead) continue; const d = Math.hypot(v.gx - x, v.gy - y); if (d < bd) { bd = d; best = v; } }
     if (best) { selected = best; selGoneMsg = ''; if (phoneTabs()) showTab('watch'); } else flashHint('No vehicle there. Tap right on top of one.');
     updateFollow();
   } else if (tool === 'break') {
-    for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); countMove('towed'); log(`Tow truck cleared a breakdown on ${v.lane.road.name}.`); flashHint('Towed away.'); return; }
+    for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); countMove('towed'); log(`Tow truck cleared a breakdown on ${v.lane.road.name} near ${placeNear(v.lane.to)}.`, 'crash'); flashHint('Towed away.'); return; }
     let bl = null, bd = 10 * slop, bt = 0;
     for (const ln of lanes) {
       if (!ln.road.open) continue;
@@ -2056,8 +2553,11 @@ function handleTap(x, y, slop = 1) {
       if (d < bd) { bd = d; bl = ln; bt = t; }
     }
     if (!bl) { flashHint('Tap on a lane to stall a vehicle there.'); return; }
-    if (!stallOn(bl, bt * bl.L)) { flashHint('Too crowded there. Try another spot.'); return; }
-    log(`Breakdown on ${bl.road.name}.`);
+    const sv = stallOn(bl, bt * bl.L);
+    if (!sv) { flashHint('Too crowded there. Try another spot.'); return; }
+    const a = placeNear(bl.to), b = placeNear(bl.from), what = sv.type === 'matatu' ? `Matatu “${sv.name}”` : sv.type === 'boda' ? 'A boda' : sv.type === 'kanjo' ? 'A kanjo truck' : 'A car';
+    log(a === b ? `${what} stalled on ${bl.road.name} near ${a}.` : `${what} stalled near ${a}, backing up traffic toward ${b}.`, 'crash');
+    sv.alerted = true;
     computeRoutes();
   } else if (tool === 'build') {
     const n = nearestNode(x, y, 22 * slop);
@@ -2092,7 +2592,7 @@ function handleTap(x, y, slop = 1) {
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- sound (synthesised, off until the player turns it on) ----------
-const audio = { on: false, ctx: null, master: null, rain: null, lastSiren: 0 };
+const audio = { on: false, ctx: null, master: null, rain: null, hum: null, buzz: null, lastSiren: 0, lastYelp: 0 };
 function audioInit() {
   if (audio.ctx) { if (audio.ctx.state === 'suspended') audio.ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -2105,6 +2605,22 @@ function audioInit() {
   const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
   audio.rain = c.createGain(); audio.rain.gain.value = 0;
   src.connect(f); f.connect(audio.rain); audio.rain.connect(audio.master); src.start();
+  // the city's low hum: the same noise, filtered right down, over a quiet low note
+  const hf = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 170; hf.Q.value = .7;
+  audio.hum = c.createGain(); audio.hum.gain.value = 0;
+  src.connect(hf); hf.connect(audio.hum); audio.hum.connect(audio.master);
+  const low = c.createOscillator(), lg = c.createGain(); low.frequency.value = 55; lg.gain.value = .25;
+  low.connect(lg); lg.connect(audio.hum); low.start();
+  // boda engines: a buzzy note that putters, so it reads as two-strokes rather than a drone
+  const eng = c.createOscillator(), bp = c.createBiquadFilter(), put = c.createOscillator(), pg = c.createGain(), amp = c.createGain();
+  eng.type = 'sawtooth'; eng.frequency.value = 96; bp.type = 'bandpass'; bp.frequency.value = 480; bp.Q.value = 1.6;
+  put.frequency.value = 7.5; pg.gain.value = .5; amp.gain.value = .5;
+  put.connect(pg); pg.connect(amp.gain);
+  const wob = c.createOscillator(), wg = c.createGain(); wob.frequency.value = .23; wg.gain.value = 9;
+  wob.connect(wg); wg.connect(eng.frequency);
+  audio.buzz = c.createGain(); audio.buzz.gain.value = 0;
+  eng.connect(bp); bp.connect(amp); amp.connect(audio.buzz); audio.buzz.connect(audio.master);
+  eng.start(); put.start(); wob.start();
 }
 function tone(freq, start, dur, type, vol) {
   const c = audio.ctx, t = c.currentTime + start, o = c.createOscillator(), g = c.createGain();
@@ -2129,19 +2645,39 @@ function siren() {
   o.frequency.linearRampToValueAtTime(1150, t + .35); o.frequency.linearRampToValueAtTime(700, t + .7);
   o.frequency.linearRampToValueAtTime(1150, t + 1.05); o.frequency.linearRampToValueAtTime(700, t + 1.4);
 }
+// motorcade outriders: a quick rising yelp
+function yelp() {
+  if (now() - audio.lastYelp < 1300) return;
+  audio.lastYelp = now();
+  const t = audio.ctx.currentTime;
+  for (const s of [0, .18]) {
+    const o = tone(900, s, .16, 'square', .035);
+    o.frequency.setValueAtTime(900, t + s); o.frequency.exponentialRampToValueAtTime(1700, t + s + .15);
+  }
+}
 function soundFrame(dt) {
   if (!audio.ctx) return;
   const t = audio.ctx.currentTime;
   audio.master.gain.setTargetAtTime(audio.on && !paused ? .22 : 0, t, .08);
   audio.rain.gain.setTargetAtTime(ev.rain ? .3 : 0, t, .4);
   if (!audio.on || paused) return;
-  // impatient drivers hoot more the worse the jam gets
-  let stopped = 0;
-  for (let i = 0; i < vehicles.length; i += 3) { const v = vehicles[i]; if (v.v < .05 && !v.dwell && !v.broken) stopped++; }
+  // impatient drivers hoot more the worse the jam gets; the hum and the boda buzz follow how busy the city is
+  let stopped = 0, bodas = 0, dwelling = 0;
+  for (let i = 0; i < vehicles.length; i += 3) {
+    const v = vehicles[i];
+    if (v.v < .05 && !v.dwell && !v.broken) stopped++;
+    if (v.type === 'boda' && v.v > .3) bodas++;
+    if (v.dwell) dwelling++;
+  }
+  audio.hum.gain.setTargetAtTime(.12 + .3 * Math.min(1, vehicles.length / 220), t, .8);
+  audio.buzz.gain.setTargetAtTime(Math.min(.05, bodas * .0025), t, .5);
   if (Math.random() < Math.min(.12, stopped * .004) * dt / 16) {
     const v = vehicles[(Math.random() * vehicles.length) | 0];
     if (v && v.type !== 'kanjo') hoot(v.type);
   }
+  // touts hoot for passengers at the stages
+  if (Math.random() < Math.min(.02, dwelling * .002) * dt / 16) hoot('matatu');
+  if (vip.phase === 'run') yelp();
 }
 
 // ---------- UI ----------
@@ -2167,6 +2703,12 @@ function syncButtons() {
   $('evRain').disabled = inScen; $('evRush').disabled = inScen; $('evKanjo').disabled = inScen;
   $('evPower').disabled = cop.on || inScen;
   $('fareWar').disabled = inScen; $('fixSacco').disabled = inScen; $('evTow').disabled = inScen;
+  // motorcades and marches belong to the free city only
+  const free = !inScen && !cop.on;
+  $('evVip').disabled = !free || !!vip.phase; $('evMarch').disabled = !free || march.on; $('evSurprise').disabled = !free;
+  $('evVip').setAttribute('aria-pressed', String(!!vip.phase));
+  $('evMarch').setAttribute('aria-pressed', String(march.on));
+  $('evSurprise').setAttribute('aria-pressed', String(ev.surprise));
   $('scenBtn').textContent = inScen ? 'Give up' : 'Start challenge';
   $('scenBtn').className = inScen ? '' : 'primary';
   $('scenHud').hidden = !inScen;
@@ -2279,6 +2821,7 @@ function updateUI() {
   if (ev.rushT > 0) sub.push('Rush hour is on.');
   if (wait > Math.max(60, counts.matatu * 14 * .5) || stages.some(s => s.waiting >= 50)) sub.push('Long queues at the stages: matatus can’t keep up.');
   if (vehicles.some(v => v.type === 'kanjo' && v.target)) sub.push('Kanjo are chasing a matatu.');
+  if (FLOOD_IDS.some(id => nodes[id].flood >= FLOODED)) sub.push('Drains are blocked and the low junctions are flooding.');
   if (fareWarT > 0) sub.push('Fare war: the Saccos are undercutting each other.');
   if (!sub.length && lateNight(clockMin)) sub.push('It’s late. The streets are quieter and fares are up.');
   if (!sub.length) sub.push(`${phaseName(clockMin)} in the CBD.`);
@@ -2288,6 +2831,16 @@ function updateUI() {
   const ck = fmtClock(clockMin), ph = phaseName(clockMin);
   $('clockBig').textContent = ck; $('clockPhase').textContent = ph;
   $('clockChip').textContent = `${ck} · ${ph}${timePaused ? ' · paused' : ''}`;
+  // banner over the map while a motorcade or march is on
+  let ban = '', cls = 'banner';
+  if (vip.phase === 'warn') ban = `VIP motorcade approaching ${vip.name} in ${Math.ceil(vip.t / SEC)}s. Clear the corridor!`;
+  else if (vip.phase === 'shut') ban = `${vip.name} is shut. The motorcade is on its way.`;
+  else if (vip.phase === 'run') ban = vip.blocker ? `The motorcade is stuck behind a breakdown near ${placeNear(vip.blocker.lane.to)}. Tap it to tow it!` : `Motorcade passing on ${vip.name}.`;
+  else if (march.on) { ban = `Maandamano on ${march.name}. Traffic is diverting.`; cls = 'banner march'; }
+  const bn = $('banner');
+  bn.hidden = !ban;
+  if (bn.textContent !== ban) bn.textContent = ban;
+  if (bn.className !== cls) bn.className = cls;
   // saccos
   const rows = SACCOS.slice().sort((a, b) => b.earn - a.earn).map(s =>
     `<tr><td><span class="sw" style="background:${s.sw}"></span>${esc(s.name)}</td><td>KSh ${s.fare}</td><td>${s.carried.toLocaleString()}</td><td>${fmtMoney(s.earn)}</td></tr>`).join('');
@@ -2319,7 +2872,7 @@ function updateUI() {
   if (logDirty) {
     logDirty = false;
     $('logList').innerHTML = incidents.length
-      ? incidents.map(i => `<li><time>${esc(i.time)}</time><span>${esc(i.text)}</span></li>`).join('')
+      ? incidents.map(i => `<li><time>${esc(i.time)}</time><span data-k="${esc(i.kind)}">${esc(i.text)}</span></li>`).join('')
       : '<li class="muted">Nothing yet. Give it a minute.</li>';
   }
   updateFollow();
@@ -2347,11 +2900,14 @@ function wire() {
   document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { speed = +b.dataset.speed; syncButtons(); });
   document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { tool = b.dataset.tool; buildFrom = -1; syncButtons(); });
   document.querySelectorAll('[data-clock]').forEach(b => b.onclick = () => { clockRate = +b.dataset.clock; syncButtons(); });
-  $('evRain').onclick = () => { ev.rain = !ev.rain; say(ev.rain ? 'Rain! Fares jump and bodas run for cover.' : 'The rain has stopped.', 3500); syncButtons(); };
-  $('evRush').onclick = () => { ev.rushT = ev.rushT > 0 ? 0 : 60 * SEC; say(ev.rushT ? 'Rush hour! Everyone is on the road at once.' : 'Rush hour is easing off.', 3500); syncButtons(); };
-  $('evPower').onclick = () => { ev.power = !ev.power; say(ev.power ? 'Power cut. The lights are out.' : 'Power is back. The lights are working.', 3500); syncButtons(); };
-  $('evKanjo').onclick = () => { ev.kanjo = !ev.kanjo; syncButtons(); };
+  $('evRain').onclick = () => { ev.rain = !ev.rain; say(ev.rain ? 'Rain! Fares jump and bodas run for cover.' : 'The rain has stopped.', 3500, 'weather'); syncButtons(); saveLayout(); };
+  $('evRush').onclick = () => { ev.rushT = ev.rushT > 0 ? 0 : 60 * SEC; say(ev.rushT ? 'Rush hour! Everyone is on the road at once.' : 'Rush hour is easing off.', 3500, 'jam'); syncButtons(); saveLayout(); };
+  $('evPower').onclick = () => { ev.power = !ev.power; say(ev.power ? 'Power cut. The lights are out.' : 'Power is back. The lights are working.', 3500); syncButtons(); saveLayout(); };
+  $('evKanjo').onclick = () => { ev.kanjo = !ev.kanjo; syncButtons(); saveLayout(); };
   $('evTow').onclick = () => { towEverything(); computeRoutes(); say('The tow trucks have cleared the roads.', 3500); };
+  $('evVip').onclick = startMotorcade;
+  $('evMarch').onclick = startMarch;
+  $('evSurprise').onclick = () => { ev.surprise = !ev.surprise; syncButtons(); saveLayout(); };
   $('timePause').onclick = () => { timePaused = !timePaused; syncButtons(); };
   $('jump').onchange = e => { if (e.target.value) { clockMin = +e.target.value; e.target.value = ''; updateUI(); } };
   $('fareWar').onclick = () => {
@@ -2363,29 +2919,33 @@ function wire() {
       if (SACCOS.indexOf(s) !== manualSacco) s.fare = Math.max(20, Math.min(...SACCOS.map(o => o.fare)) - 20);
       say(`Price war at ${st.name}: ${s.name} drops to KSh ${s.fare}.`);
     }
-    syncButtons();
+    syncButtons(); saveLayout();
   };
   const fs = $('fixSacco');
   SACCOS.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Fix ${s.name}`; fs.appendChild(o); });
   fs.onchange = () => {
     manualSacco = +fs.value; $('fixRow').hidden = manualSacco < 0;
     if (manualSacco >= 0) { manualFare = SACCOS[manualSacco].fare; $('fixFare').value = manualFare; $('fixFareOut').textContent = manualFare; }
+    saveLayout();
   };
   $('fixFare').oninput = e => {
     manualFare = +e.target.value; $('fixFareOut').textContent = manualFare;
     if (manualSacco >= 0) SACCOS[manualSacco].fare = manualFare;
   };
+  $('fixFare').onchange = () => saveLayout();
   const sliders = { slMatatu: 'matatu', slBoda: 'boda', slCar: 'car', slPed: 'ped', slKanjo: 'kanjo', slJay: 'jay', slFuel: 'fuel' };
-  $('slFuel').onchange = () => log(`Fuel is now KSh ${sl.fuel} a litre.`);
+  for (const id in sliders) $(id).onchange = () => { if (id === 'slFuel') log(`Fuel is now KSh ${sl.fuel} a litre.`); if (!cop.on) saveLayout(); };
   $('shareBtn').onclick = async () => {
-    saveLayout();
-    try { await navigator.clipboard.writeText(location.href); flashHint('Link copied. Anyone who opens it gets your road layout.'); }
+    if (scen.def) { flashHint('Finish or give up on the challenge first. The link shares your own city.'); return; }
+    saveLayout(true);
+    try { await navigator.clipboard.writeText(location.href); flashHint('Link copied. It brings your roads, traffic, fuel price, events and the time.'); }
     catch (e) { flashHint('Couldn’t copy automatically. The link is in your address bar.'); }
   };
   $('soundBtn').onclick = () => { audio.on = !audio.on; if (audio.on) audioInit(); syncButtons(); };
   for (const [id, key] of Object.entries(sliders)) $(id).oninput = e => { sl[key] = +e.target.value; syncOutputs(); };
   $('copBtn').onclick = () => { if (cop.on) exitCop(); else startCop(); };
   $('goRestart').onclick = startCop;
+  $('goShare').onclick = () => { if (cop.result) copyText(copShareText(cop.result)); };
   $('goExit').onclick = exitCop;
   cv.addEventListener('pointerdown', e => {
     const r = cv.getBoundingClientRect();
@@ -2455,9 +3015,14 @@ function boot() {
   adjustPopulations(true);
   newDay();
   for (let i = 0; i < 200; i++) tick();
-  wire(); fillScenPick(); showTab('play'); syncOutputs(); syncButtons(); resize(); updateUI();
+  wire(); fillScenPick(); showTab('play'); syncOutputs(); syncFareUI(); syncButtons(); resize(); updateUI();
   if (/[?&]selftest\b/.test(location.search)) selfTest();
-  else welcome();
+  else if (/[?&]jam\b/.test(location.search)) {
+    // a shared daily result links straight into today's jam
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* sandboxed */ }
+    try { localStorage.setItem('tao-welcomed', '1'); } catch (e) { /* storage unavailable */ }
+    $('dailyBtn').click();
+  } else welcome();
   requestAnimationFrame(frame);
 }
 boot();
