@@ -210,6 +210,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
       <section class="card" data-tab="play">
         <h2 id="dailyTitle">Daily jam</h2>
         <p class="muted" id="dailyText"></p>
+        <p class="muted" id="dailyStreak" hidden></p>
         <div class="mini"><button class="primary" id="dailyBtn">Play today’s jam</button><button id="dailyShare" hidden>Copy my result</button></div>
       </section>
 
@@ -2031,24 +2032,28 @@ function segName(rd) {
   const A = nodes[rd.a], B = nodes[rd.b];
   return A.r === B.r ? `${H_NAMES[A.r]} between ${V_NAMES[A.c]} and ${V_NAMES[B.c]}` : `${V_NAMES[A.c]} between ${H_NAMES[A.r]} and ${H_NAMES[B.r]}`;
 }
+// jam #1 was a Monday; every Friday is harder: more cars, rain, rush hour, more roadworks and breakdowns.
+// The random numbers are drawn the same way every day, so the other days are exactly as they were.
+const hardDay = n => (n - 1) % 7 === 4;
 function makeDaily(n) {
-  return { id: 'daily', daily: true, n, name: `Daily jam #${n}`, limit: 120, warm: 300, seed: 90001 + n * 7919, par: null, brief: '',
+  const hard = hardDay(n);
+  return { id: 'daily', daily: true, n, hard, name: `Daily jam #${n}${hard ? ', hard Friday' : ''}`, limit: 120, warm: 300, seed: 90001 + n * 7919, par: null, brief: '',
     setup() {
-      setCity({ car: Math.round(rnd(55, 95)), matatu: Math.round(rnd(24, 36)), boda: Math.round(rnd(35, 60)) }, R() < .5 ? 1050 : 450);
+      setCity({ car: Math.round(rnd(55, 95)) + (hard ? 20 : 0), matatu: Math.round(rnd(24, 36)), boda: Math.round(rnd(35, 60)) }, R() < .5 ? 1050 : 450);
       const bits = [];
-      if (R() < .45) { ev.rain = true; bits.push('it’s pouring'); }
-      if (R() < .35) { ev.rushT = 140 * SEC; bits.push('rush hour is starting'); }
+      if (R() < .45 || hard) { ev.rain = true; bits.push('it’s pouring'); }
+      if (R() < .35 || hard) { ev.rushT = 140 * SEC; bits.push('rush hour is starting'); }
       const inner = rd => !rd.diag && !rd.wide && [rd.a, rd.b].every(id => nodes[id].c >= 1 && nodes[id].c <= 5);
       const shut = [];
-      for (let i = 0, k = R() < .5 ? 1 : 2; i < k; i++) {
+      for (let i = 0, k = (R() < .5 ? 1 : 2) + (hard ? 1 : 0); i < k; i++) {
         const rd = pick(roads.filter(r => r.open && inner(r)));
         rd.open = false; rd.locked = true; shut.push(segName(rd));
       }
       const st = pick(stages); st.mul = 1.8;
-      const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0);
+      const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0) + (hard ? 3 : 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
       scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, towed: 0, jam: new Float64Array(N) };
-      this.brief = `It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
+      this.brief = `${hard ? 'Hard Friday. ' : ''}It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
     tick() {
@@ -2064,8 +2069,36 @@ function makeDaily(n) {
     check(end) { return end ? (this.par == null || this.avg() >= this.target() ? 'win' : 'lose') : null; },
     result() { return [['Average flow', pct(this.avg())], ['Doing nothing', pct(this.par || 0)]]; } };
 }
-let dailyDef = null, dailyLog = {};
-try { dailyLog = JSON.parse(localStorage.getItem('tao-daily') || '{}'); } catch (e) { dailyLog = {}; }
+// tao-daily keeps the last 60 days: { days: { [n]: { tries, won, best } } }. Older saves held only one day.
+let dailyDef = null, dailyLog = { days: {} };
+try {
+  const d = JSON.parse(localStorage.getItem('tao-daily') || '{}');
+  dailyLog = d.days ? d : { days: d.n && d.best ? { [d.n]: { tries: d.tries, won: d.best.won, best: d.best } } : {} };
+} catch (e) { dailyLog = { days: {} }; }
+const dayWon = n => !!(dailyLog.days[n] && dailyLog.days[n].won);
+// days in a row won, up to today; a streak isn't broken until today has passed without a win
+function streakAt(n) {
+  if (!dayWon(n)) n--;
+  let k = 0;
+  while (dayWon(n)) { k++; n--; }
+  return k;
+}
+function bestStreak() {
+  let best = 0;
+  for (const k in dailyLog.days) {
+    if (!dayWon(+k) || dayWon(+k - 1)) continue; // only count from the first day of each streak
+    let n = +k;
+    while (dayWon(n)) n++;
+    best = Math.max(best, n - k);
+  }
+  return best;
+}
+// the last seven days, oldest first: green won, red played and lost, white not played
+function weekStrip(n) {
+  let out = '';
+  for (let i = n - 6; i <= n; i++) if (i >= 1) out += dayWon(i) ? '🟩' : dailyLog.days[i] ? '🟥' : '⬜';
+  return out;
+}
 function startDaily() {
   const n = dailyNumber();
   if (!dailyDef || dailyDef.n !== n) dailyDef = makeDaily(n);
@@ -2087,8 +2120,8 @@ function countMove(k) { if (scen.def && scen.def.daily && !scen.over) scen.d[k]+
 const pageUrl = () => location.href.split(/[?#]/)[0];
 // the link in a shared result opens straight into today's jam
 function shareText(n, r, tries) {
-  const tail = [r.worst ? `Worst junction: ${r.worst}` : '', r.moves, tries > 1 ? `try ${tries}` : ''].filter(Boolean).join(' · ');
-  return `Tao daily jam #${n}: ${pct(r.avg)} flow ${r.won ? '✅' : '❌'} (doing nothing: ${pct(r.par)})\n${r.squares}\n${tail}\n${pageUrl()}?jam`;
+  const tail = [r.worst ? `Worst junction: ${r.worst}` : '', r.moves, tries > 1 ? `try ${tries}` : '', streakAt(n) > 1 ? `🔥 ${streakAt(n)} days in a row` : ''].filter(Boolean).join(' · ');
+  return `Tao daily jam #${n}${hardDay(n) ? ' (hard Friday)' : ''}: ${pct(r.avg)} flow ${r.won ? '✅' : '❌'} (doing nothing: ${pct(r.par)})\n${r.squares}\n${tail}\n${pageUrl()}?jam`;
 }
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); flashHint('Result copied. Paste it anywhere.'); }
@@ -2097,10 +2130,10 @@ async function copyText(text) {
 function finishDaily(d, won) {
   const wj = worstJunction(scen.d.jam);
   const res = { avg: d.avg(), par: d.par, squares: d.squares(), won, moves: movesText(), worst: wj >= 0 ? nodeName(wj) : '' };
-  const today = dailyLog.n === d.n ? dailyLog : { n: d.n, tries: 0, best: null };
-  today.tries++;
+  const today = dailyLog.days[d.n] || (dailyLog.days[d.n] = { tries: 0, won: false, best: null });
+  today.tries++; today.won = today.won || won;
   if (!today.best || res.avg > today.best.avg) today.best = res;
-  dailyLog = today;
+  for (const k in dailyLog.days) if (+k < d.n - 60) delete dailyLog.days[k];
   try { localStorage.setItem('tao-daily', JSON.stringify(dailyLog)); } catch (e) { /* storage unavailable */ }
   log(`${d.name}: ${pct(res.avg)} flow against ${pct(d.par)} for doing nothing.`);
   const text = shareText(d.n, res, today.tries);
@@ -2110,14 +2143,18 @@ function finishDaily(d, won) {
       { label: 'Try again', fn: startDaily }, { label: 'Back to the city', fn: exitScenario }]);
 }
 function syncDaily() {
-  const n = dailyNumber(), inDaily = !!(scen.def && scen.def.daily), t = dailyLog.n === n && dailyLog.best ? dailyLog : null;
-  $('dailyTitle').textContent = `Daily jam #${n}`;
+  const n = dailyNumber(), inDaily = !!(scen.def && scen.def.daily), t = dailyLog.days[n] && dailyLog.days[n].best ? dailyLog.days[n] : null;
+  $('dailyTitle').textContent = `Daily jam #${n}${hardDay(n) ? ', hard Friday' : ''}`;
   $('dailyBtn').textContent = inDaily ? 'Give up' : t ? 'Play again' : 'Play today’s jam';
   $('dailyBtn').className = inDaily ? '' : 'primary';
   $('dailyShare').hidden = !t || inDaily;
   $('dailyText').textContent = inDaily ? scen.def.brief
     : t ? `Your best today: ${pct(t.best.avg)} flow ${t.best.squares}. Doing nothing gets ${pct(t.best.par)}.`
+    : hardDay(n) ? 'It’s Friday, so it’s a hard one: rain, rush hour and more breakdowns, the same for everyone. Two minutes to do better than doing nothing.'
     : 'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.';
+  const played = Object.keys(dailyLog.days).length, st = streakAt(n), bs = bestStreak();
+  $('dailyStreak').hidden = inDaily || !played;
+  $('dailyStreak').textContent = `Last 7 days ${weekStrip(n)}${st ? ` · 🔥 ${st} in a row` : ''}${bs > st ? ` · best ${bs}` : ''}`;
 }
 function fillScenPick() {
   const sel = $('scenPick'), v = sel.value || '0';
@@ -3066,7 +3103,7 @@ function wire() {
     $('dailyBtn').textContent = 'Setting up…'; $('dailyBtn').disabled = true;
     setTimeout(() => { $('dailyBtn').disabled = false; startDaily(); }, 30);
   };
-  $('dailyShare').onclick = () => copyText(shareText(dailyLog.n, dailyLog.best, dailyLog.tries));
+  $('dailyShare').onclick = () => { const n = dailyNumber(), t = dailyLog.days[n]; if (t && t.best) copyText(shareText(n, t.best, t.tries)); };
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('scenPick').onchange = () => { $('scenBrief').textContent = SCENARIOS[+$('scenPick').value].brief; };
   $('scenBtn').onclick = () => {

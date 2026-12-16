@@ -70,6 +70,10 @@ https://…/tao/?jam
 
 Each square is 24 seconds: green beat the target, yellow beat par, red did worse than doing nothing. The link takes whoever opens it straight into today's jam. You can replay as often as you like, and your best result of the day is kept in your browser.
 
+The daily card shows your last seven days (🟩 won, 🟥 played and lost, ⬜ missed), how many days in a row you've beaten the jam and your best run. A streak of two or more goes on your result card. Your streak survives until the end of today, so you can still keep it going. Your browser keeps the last 60 days.
+
+**Hard Fridays:** every Friday the jam brings rain, rush hour, 20 more cars, an extra stretch of roadworks and three more breakdowns. Par is lower, so the target is too, but you'll need more than towing.
+
 ## You are the traffic cop
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser. When you end the shift, your own sliders and events come back.
