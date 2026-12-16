@@ -156,6 +156,11 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <div class="muted" id="hudMsg">Keep flow above 70%.</div>
           <div class="meter"><i id="hudMeter"></i></div>
         </div>
+        <div class="hud" id="driveHud" hidden>
+          <div><b id="dhMoney">KSh 0</b> · <span id="dhTime">3:00</span> left</div>
+          <div class="muted" id="dhMsg"></div>
+          <div class="seg" style="margin-top:6px"><button id="dhGo" disabled>Leave stage</button><button id="dhReds" aria-pressed="false">Run reds</button><button id="dhEnd">End shift</button></div>
+        </div>
         <div class="hud" id="scenHud" hidden>
           <div><b id="scenName">Challenge</b></div>
           <div class="muted" id="scenProgress"></div>
@@ -308,6 +313,12 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
       </section>
 
       <section class="card" data-tab="play">
+        <h2>Drive a matatu</h2>
+        <p class="muted">Take the wheel of a nganya for a three-minute shift. Pick your turns, fill up at the stage, leave when you’re ready, and decide whether red lights are for you. Fares in, fuel and kanjo fines out.</p>
+        <div class="mini"><button id="driveBtn">Start driving</button><span class="muted" id="driveBest"></span></div>
+      </section>
+
+      <section class="card" data-tab="play">
         <h2>You are the traffic cop</h2>
         <p class="muted" id="copText">Automatic lights switch off. Tap junctions to choose who gets green and keep the city moving above 70% flow. It gets harder.</p>
         <div class="mini"><button id="copBtn">Start a shift</button><span class="muted" id="copBest"></span></div>
@@ -368,6 +379,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  plus watchCity(), which writes the traffic alerts, and the worst-junction tally.
   tick           One simulation step. 60 ticks is one second at 1×.
   cop game       "You are the traffic cop" mode.
+  drive          "Drive a matatu": the player's matatu is drive.v (isPlayer()); the vehicle code asks it before
+                 leaving a stage, running a red, fleeing or leaving town, and chooseNext keeps the turn they picked.
   popup, day     The shared modal and the end-of-day report.
   challenges     SCENARIOS: each has a seed (so every attempt starts from the same city), setup(),
                  status(), check() and result(), and optionally tools (the only ones the player gets), bridges
@@ -739,6 +752,7 @@ function shortest(D, mat) {
 }
 function chooseNext(v, retry) {
   const ln = v.lane, nd = nodes[ln.to], mat = busOk(v), D = distFor(v);
+  if (isPlayer(v) && v.next && v.next.from === ln.to && v.pick === v.next && usable(v.next, true)) return v.next;
   let best = null, bc = Infinity, uturn = null;
   for (const o of nd.outL) {
     if (!usable(o, mat)) continue;
@@ -871,6 +885,7 @@ function enterLane(v, ln, s, prev) {
   const runP = v.flee ? .75 : v.type === 'kanjo' && v.target ? .6
     : v.type === 'boda' && cop.on ? Math.min(.45, .1 + cop.level * .05) : v.runP * (v.loud ? 1.6 : 1);
   v.runRed = R() < runP;
+  if (isPlayer(v)) v.runRed = drive.reckless;
   if (ln.to === v.dest || v.flee || (v.type === 'kanjo' && v.target)) v.dest = pickDest(v, ln.to);
   v.next = chooseNext(v);
 }
@@ -940,7 +955,7 @@ function removeVehicle(v, why) {
 function despawnOne(type) {
   for (let t = 0; t < 12; t++) {
     const v = vehicles[(R() * vehicles.length) | 0];
-    if (!v || v.dead || v.type !== type || v === selected || v.broken || v.dwell || v.pulled || v.busy) continue;
+    if (!v || v.dead || v.type !== type || v === selected || isPlayer(v) || v.broken || v.dwell || v.pulled || v.busy) continue;
     removeVehicle(v, 'It left the city.');
     return;
   }
@@ -1084,6 +1099,7 @@ function doTransfer(v) {
   enterLane(v, nx, v.s - ln.L - connector(ln, nx).len, ln);
 }
 function leaveTown(v) {
+  if (isPlayer(v)) { driveTurnRound(v); return; }
   const n = v.pax, rt = v.route;
   stats.carried += n; v.sacco.carried += n; rt.carried += n;
   removeVehicle(v, `It left the CBD for ${rt.to} with ${n} ${n === 1 ? 'passenger' : 'passengers'} on board.`);
@@ -1105,6 +1121,7 @@ function beginDwell(v, ln) {
     // commuters from the estate get off in town
     const n = v.pax;
     stats.carried += n; v.sacco.carried += n; v.route.carried += n;
+    if (isPlayer(v)) driveDropped(n, v.sacco.fare);
     v.pax = 0; v.leg = 'out';
     const np = Math.round(n * .35);
     for (let k = 0; k < np && peds.length < sl.ped * 1.3 + 10; k++) peds.push(makePed(nd.id));
@@ -1119,14 +1136,14 @@ function dwellStep(v, ln) {
     for (let k = 0; k < 2; k++) {
       // each person in the queue weighs up this matatu once; a "no" means they wait for the next one
       if (st.q[no] >= 1 && v.pax < v.cap && v.refused < st.q[no]) {
-        if (R() < boardProb(v)) { v.pax++; st.q[no]--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++; }
+        if (R() < boardProb(v)) { v.pax++; st.q[no]--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++; if (isPlayer(v)) drive.fares += v.sacco.fare; }
         else v.refused++;
       }
     }
     if (v.pax > 14 && !v.wanted) markWanted(v, 'overloaded');
   }
   if (v.dwell > 540 && !v.wanted) markWanted(v, 'held the stage too long');
-  if ((v.dwell > 40 && v.pax >= v.cap) || v.dwell >= v.greed || v.flee) {
+  if (isPlayer(v) ? drive.go : (v.dwell > 40 && v.pax >= v.cap) || v.dwell >= v.greed || v.flee) {
     v.dwell = 0; v.served = true;
     // on to the next stage on the route, or out of town
     v.pi = Math.min(v.pi + 1, v.route.path.length - 1);
@@ -1158,7 +1175,7 @@ function kanjoStep() {
       }
       if (best) {
         k.target = best; best.chasedBy = k; k.chaseT = 0; k.dest = pickDest(k, k.lane.to);
-        best.flee = best.name === 'Kanjo Free' || R() < .45;
+        best.flee = !isPlayer(best) && (best.name === 'Kanjo Free' || R() < .45);
         siren();
         if (best.flee) {
           best.dwell = 0; best.served = true; best.dest = pickDest(best, best.lane.to);
@@ -1172,6 +1189,7 @@ function pullOver(k, m) {
   m.pulled = 420; m.flee = false; m.chasedBy = null; m.wanted = 0; m.dwell = 0; m.served = true; m.v = 0;
   k.busy = 420; k.target = null; k.v = 0;
   stats.pulled++; m.sacco.earn -= 300;
+  if (isPlayer(m)) drivePulled(m);
   // pull-overs close together in time and place are one swoop
   const place = placeNear(m.lane.to);
   if (swoop.place === place && T - swoop.t < 25 * SEC && T >= swoop.t) swoop.n++;
@@ -1339,7 +1357,7 @@ function computeFlow() {
 // stopped long enough to count as stranded, well past a red light
 const STRANDED = 15 * SEC;
 function towEverything() {
-  for (const v of vehicles) if (!v.dead && (v.broken || (v.stuck > STRANDED && !v.dwell))) removeVehicle(v, 'It was towed away.');
+  for (const v of vehicles) if (!v.dead && !isPlayer(v) && (v.broken || (v.stuck > STRANDED && !v.dwell))) removeVehicle(v, 'It was towed away.');
 }
 function breakVehicle(v) {
   v.broken = true; v.dwell = 0; v.v = 0; v.flee = false;
@@ -1625,13 +1643,14 @@ function tick() {
     for (const v of vehicles) {
       if (v.dead) continue;
       if (v.wanted > 0) v.wanted = Math.max(0, v.wanted - 30);
-      if (v.stuck > 40 * SEC && !v.broken && v.dwell === 0) { removeVehicle(v, 'It gave up and left the city.'); stats.gaveUp++; }
+      if (v.stuck > 40 * SEC && !v.broken && v.dwell === 0 && !isPlayer(v)) { removeVehicle(v, 'It gave up and left the city.'); stats.gaveUp++; }
     }
   }
   if (T % 60 === 0) trackDay();
   if (scen.def && !scen.over) scenTick();
   if (T % 600 === 0) updateSaccos();
   if (cop.on && !cop.over) copTick();
+  if (drive.on) driveTick();
   if (anyDead) { vehicles = vehicles.filter(v => !v.dead); anyDead = false; }
   if (T % 10 === 0) peds = peds.filter(p => !p.dead);
 }
@@ -1664,6 +1683,7 @@ function restoreSettings(clock) {
 }
 function startCop() {
   if (scen.def) exitScenario();
+  if (drive.on) endDrive(true);
   if (dayPending) newDay(); // started from the end-of-day report
   $('modal').hidden = true;
   if (!cop.on) saveSettings(); // not on "Play again"
@@ -1695,7 +1715,7 @@ function copTick() {
     syncButtons();
   }
   if (cop.level >= 2 && cop.t % (14 * SEC) === 0) {
-    const cands = vehicles.filter(v => !v.dead && !v.broken && v.type !== 'boda' && v.type !== 'kanjo');
+    const cands = vehicles.filter(v => !v.dead && !v.broken && v.type !== 'boda' && v.type !== 'kanjo' && !isPlayer(v));
     if (cands.length) { const v = pick(cands); breakVehicle(v); say(`Breakdown on ${v.lane.road.name} near ${placeNear(v.lane.to)}.`, 5000, 'crash'); }
   }
   if (T % 30 === 0) { addJam(cop.jam); cop.flows.push(flow); }
@@ -1737,6 +1757,98 @@ function flowSquares(samples, square) {
     out.push(square(a.reduce((x, y) => x + y, 0) / a.length));
   }
   return out.join('');
+}
+
+// ---------- drive a matatu ----------
+// The player drives one nganya on its route for a three-minute shift. It drives itself along the best path,
+// but the player picks each turn (arrows at the next junction), decides when to leave a stage and whether to
+// run red lights. Fares come in as people board; fuel and kanjo fines go out.
+const DRIVE_LIMIT = 180 * SEC, FUEL_PER_PX = .2, KANJO_FINE = 2000;
+const drive = { on: false, v: null, t: 0, fares: 0, fuel: 0, fines: 0, trips: 0, pax: 0, reckless: false, go: false, best: 0, result: null };
+try { drive.best = +localStorage.getItem('tao-drive-best') || 0; } catch (e) { drive.best = 0; }
+const isPlayer = v => drive.on && v === drive.v;
+// put the player's matatu on a road out of its estate, at the edge of town
+function placeAtExit(v) {
+  const ex = nodes[v.route.exit], opts = ex.outL.filter(l => usable(l, true) && l.L > 30);
+  if (!opts.length) return false;
+  const ln = opts.find(l => laneFree(l, v.len + 2, v.len)) || opts[0];
+  enterLane(v, ln, v.len + 2, null);
+  v.v = 0;
+  return true;
+}
+function startDrive() {
+  if (scen.def) exitScenario();
+  if (cop.on) exitCop();
+  if (drive.on) endDrive(true);
+  $('modal').hidden = true;
+  const v = makeVehicle('matatu');
+  v.loud = true; v.vmax = TYPES.matatu.vmax * 1.08; v.greed = Infinity; v.overloader = true;
+  if (!placeAtExit(v)) { flashHint('There’s no way into town for that route right now. Open a road and try again.'); return; }
+  vehicles.push(v); counts.matatu++;
+  Object.assign(drive, { on: true, v, t: 0, fares: 0, fuel: 0, fines: 0, trips: 0, pax: 0, go: false, result: null });
+  selected = v; selGoneMsg = ''; tool = 'follow'; paused = false;
+  say(`You’re driving “${v.name}” on route ${v.route.no} to ${v.route.to} for ${v.sacco.name}. Drop your commuters at ${v.route.stages[0].name} and load up.`, 7000);
+  if (phoneTabs()) showTab('watch');
+  syncButtons();
+}
+function driveTick() {
+  const v = drive.v;
+  if (v.dead) { endDrive(); return; }
+  drive.t++;
+  drive.fuel += v.v * FUEL_PER_PX * sl.fuel / 180;
+  if (v.dwell === 0) drive.go = false;
+  if (drive.t >= DRIVE_LIMIT) endDrive();
+}
+// the commuters from the estate paid when they got on; the player's share comes in when they're dropped
+function driveDropped(n, fare) { drive.fares += n * fare; drive.pax += n; }
+// out of town: the trip is done and the matatu turns round at the estate with a new load of commuters
+function driveTurnRound(v) {
+  const n = v.pax, rt = v.route;
+  stats.carried += n; v.sacco.carried += n; rt.carried += n; drive.pax += n;
+  drive.trips++;
+  const i = v.lane.veh.indexOf(v);
+  if (i >= 0) v.lane.veh.splice(i, 1);
+  v.leaving = false; v.leg = 'in'; v.pi = 0; v.pax = 6 + ((R() * 9) | 0); v.dwell = 0; v.wanted = 0;
+  placeAtExit(v);
+  say(`Trip ${drive.trips} done: ${n} ${n === 1 ? 'passenger' : 'passengers'} home to ${rt.to}. Back into town with ${v.pax} more.`, 5000);
+}
+function drivePulled(v) {
+  drive.fines += KANJO_FINE;
+  say(`Kanjo got you: a KSh ${KANJO_FINE.toLocaleString()} fine and a long talk by the roadside.`, 6000, 'kanjo');
+}
+// the turns the player can take at the junction ahead, with where to draw each arrow
+function driveTurns() {
+  const v = drive.v;
+  if (!v || v.dead) return [];
+  return nodes[v.lane.to].outL.filter(o => usable(o, true)).map(o => ({ ln: o, x: o.x1 + o.dx * 6, y: o.y1 + o.dy * 6 }));
+}
+function drivePick(x, y, slop) {
+  let best = null, bd = 14 * slop;
+  for (const t of driveTurns()) { const d = Math.hypot(t.x - x, t.y - y); if (d < bd) { bd = d; best = t; } }
+  if (!best) return false;
+  drive.v.next = drive.v.pick = best.ln;
+  return true;
+}
+const driveNet = () => Math.round(drive.fares - drive.fuel - drive.fines);
+function endDrive(quiet) {
+  const v = drive.v;
+  drive.on = false;
+  if (v && !v.dead) { v.greed = (rnd(200, 620)) | 0; v.runRed = false; }
+  const net = driveNet(), best = net > drive.best;
+  if (best) { drive.best = net; try { localStorage.setItem('tao-drive-best', String(net)); } catch (e) { /* storage unavailable */ } }
+  drive.result = { net, name: v.name, route: v.route, trips: drive.trips, pax: drive.pax, fines: Math.round(drive.fines / KANJO_FINE) };
+  syncButtons();
+  if (quiet) return;
+  log(`Shift over: ${fmtMoney(net)} take-home in “${v.name}”.`);
+  showModal(best && net > 0 ? 'Best shift yet' : net > 0 ? 'Shift over' : 'A bad day on the road',
+    `“${v.name}”, route ${v.route.no} to ${v.route.to}.`,
+    [['Trips', String(drive.trips)], ['Passengers', String(drive.pax)], ['Fares', fmtMoney(drive.fares)], ['Fuel', fmtMoney(-drive.fuel)],
+      ['Kanjo fines', fmtMoney(-drive.fines)], ['Take-home', fmtMoney(net)], ['Your best', fmtMoney(drive.best)]],
+    [{ label: 'Drive again', primary: true, fn: startDrive }, { label: 'Copy result', fn: () => copyText(driveShareText(drive.result)) }, { label: 'Back to the city' }]);
+}
+function driveShareText(r) {
+  const fines = r.fines ? ` · ${r.fines} kanjo ${r.fines === 1 ? 'fine' : 'fines'}` : ' · no kanjo';
+  return `Tao matatu shift: ${fmtMoney(r.net)} take-home in “${r.name}”, route ${r.route.no} to ${r.route.to}\n${r.trips} ${r.trips === 1 ? 'trip' : 'trips'} · ${r.pax} passengers${fines}\n${pageUrl()}`;
 }
 
 // ---------- shared popup ----------
@@ -1820,7 +1932,7 @@ let scenDone = new Set();
 try { scenDone = new Set(JSON.parse(localStorage.getItem('tao-challenges') || '[]')); } catch (e) { scenDone = new Set(); }
 function stallOn(ln, pos) {
   let cand = null, cd = 14;
-  for (const u of ln.veh) { const dd = Math.abs(u.s - u.len / 2 - pos); if (dd < cd) { cd = dd; cand = u; } }
+  for (const u of ln.veh) { const dd = Math.abs(u.s - u.len / 2 - pos); if (dd < cd && !isPlayer(u)) { cd = dd; cand = u; } }
   if (cand) { breakVehicle(cand); return cand; }
   const s = clamp(pos + 5.5, 12, ln.L - 1);
   if (!laneFree(ln, s, 11)) return null;
@@ -2008,6 +2120,7 @@ const SCENARIOS = [
 ];
 function startScenario(def) {
   if (cop.on) exitCop();
+  if (drive.on) endDrive(true);
   $('modal').hidden = true;
   if (!scen.def) {
     // the player’s own city, restored afterwards
@@ -2666,6 +2779,20 @@ function draw() {
       c.globalAlpha = 1;
     }
   }
+  // driving: a ring on the player's matatu and arrows for the turns at the next junction
+  if (drive.on && !drive.v.dead) {
+    const v = drive.v, pulse = 1 + .15 * Math.sin(now() / 160);
+    c.strokeStyle = '#ffd400'; c.lineWidth = 2.4;
+    c.beginPath(); c.arc(v.gx, v.gy, (v.len * .75 + 6) * pulse, 0, Math.PI * 2); c.stroke();
+    for (const t of driveTurns()) {
+      const on = t.ln === v.next;
+      c.save(); c.translate(t.x, t.y); c.rotate(Math.atan2(t.ln.dy, t.ln.dx));
+      c.beginPath(); c.moveTo(10, 0); c.lineTo(-5.5, -7.5); c.lineTo(-2, 0); c.lineTo(-5.5, 7.5); c.closePath();
+      c.fillStyle = on ? '#ffd400' : 'rgba(255,212,0,.25)'; c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = 1; c.stroke();
+      c.restore();
+    }
+  }
   // selection
   if (selected && !selected.dead) {
     const v = selected;
@@ -2813,6 +2940,7 @@ function handleTap(x, y, slop = 1) {
     const n = nearestNode(x, y, 24 * slop, n => n.signal);
     if (n) { n.manual = n.manual === 'H' ? 'V' : n.manual === 'V' ? 'X' : 'H'; n.switchT = T; return; }
   }
+  if (drive.on && drivePick(x, y, slop)) return;
   if (!toolOk(tool)) { tool = 'follow'; syncButtons(); }
   // whatever the tool, a tap on a puddle sends the drain crew, and a tap on the breakdown holding up a motorcade tows it
   const b = vip.blocker;
@@ -3052,6 +3180,11 @@ function syncButtons() {
   $('copBtn').textContent = cop.on ? 'End shift' : 'Start a shift';
   $('copBtn').setAttribute('aria-pressed', String(cop.on));
   $('copHud').hidden = !cop.on;
+  $('driveHud').hidden = !drive.on;
+  $('driveBtn').textContent = drive.on ? 'End shift' : 'Start driving';
+  $('driveBtn').setAttribute('aria-pressed', String(drive.on));
+  $('dhReds').setAttribute('aria-pressed', String(drive.reckless));
+  $('driveBest').textContent = drive.best > 0 ? `Best: ${fmtMoney(drive.best)}` : '';
   $('copBest').textContent = cop.best ? `Best: ${cop.best} points` : '';
   syncDaily();
   updateHint();
@@ -3065,6 +3198,7 @@ function showTab(t) {
 function updateHint() {
   let t;
   if (hintOverride && now() < hintUntil) t = hintOverride;
+  else if (drive.on) t = 'You’re driving the matatu in the yellow ring. Tap an arrow at the next junction to pick your turn. At a stage, tap Leave stage when you’ve got enough passengers.';
   else if (cop.on) t = 'You’re the traffic cop. Tap a junction to switch it: east–west green, north–south green, or hold everyone. Other tools still work away from junctions.';
   else t = {
     follow: 'Tap any vehicle to follow it around the city.',
@@ -3197,6 +3331,16 @@ function updateUI() {
     m.style.width = `${Math.round(flow * 100)}%`;
     m.style.background = flow >= .7 ? 'var(--good)' : flow >= .4 ? 'var(--warn)' : 'var(--danger)';
   }
+  if (drive.on && !drive.v.dead) {
+    const v = drive.v;
+    $('dhMoney').textContent = fmtMoney(driveNet());
+    $('dhTime').textContent = fmtDur(Math.max(0, DRIVE_LIMIT - drive.t) / SEC);
+    const next = nodeName(v.dest);
+    $('dhMsg').textContent = v.pulled > 0 ? 'Pulled over by kanjo.'
+      : v.dwell > 0 ? `At ${v.stageName}: ${v.pax} on board${v.pax > 14 ? ', overloaded' : ''}. Fare KSh ${v.sacco.fare}.`
+      : `${v.pax} on board, heading for ${leavingTown(v) ? `${v.route.to} via ${exitRoad(v.dest)}` : next}.${v.wanted ? ' Kanjo are looking for you.' : ''}`;
+    $('dhGo').disabled = !(v.dwell > 0) || drive.go;
+  }
   if (scen.def && !scen.over) {
     const s = scen.def.status();
     $('scenProgress').textContent = `${s.text} ${fmtDur(Math.max(0, scen.def.limit - scen.t / SEC))} left.`;
@@ -3279,6 +3423,10 @@ function wire() {
   $('soundBtn').onclick = () => { audio.on = !audio.on; if (audio.on) audioInit(); syncButtons(); };
   for (const [id, key] of Object.entries(sliders)) $(id).oninput = e => { sl[key] = +e.target.value; syncOutputs(); };
   $('copBtn').onclick = () => { if (cop.on) exitCop(); else startCop(); };
+  $('driveBtn').onclick = () => { if (drive.on) endDrive(); else startDrive(); };
+  $('dhGo').onclick = () => { drive.go = true; $('dhGo').disabled = true; };
+  $('dhReds').onclick = () => { drive.reckless = !drive.reckless; if (drive.on) drive.v.runRed = drive.reckless; syncButtons(); };
+  $('dhEnd').onclick = () => endDrive();
   $('goRestart').onclick = startCop;
   $('goShare').onclick = () => { if (cop.result) copyText(copShareText(cop.result)); };
   $('goExit').onclick = exitCop;

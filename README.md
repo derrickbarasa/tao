@@ -78,6 +78,12 @@ The daily card shows your last seven days (🟩 won, 🟥 played and lost, ⬜ m
 
 **Hard Fridays:** every Friday the jam brings rain, rush hour, 20 more cars, an extra stretch of roadworks and three more breakdowns. Par is lower, so the target is too, but you'll need more than towing.
 
+## Drive a matatu
+
+Take the wheel of a nganya for a three-minute shift on a random route. It drives itself along the best way to the next stop, but you can pick each turn by tapping the yellow arrows at the junction ahead. Drop your commuters in town, then wait at the stage while the touts fill you up. Tap **Leave stage** when you've got enough on board. Wait long enough and you'll squeeze in an overload, but kanjo notice that, and anyone who hogs the stage. **Run reds** gets you round faster, until kanjo catch you. Each fine is KSh 2,000 plus a long talk by the roadside.
+
+Fares come in as people board, at your Sacco's price, and fuel goes out as you drive, at the fuel price you've set. At the end you get your take-home pay and a card to share. Your best shift is saved in your browser.
+
 ## You are the traffic cop
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser. When you end the shift, your own sliders and events come back.
