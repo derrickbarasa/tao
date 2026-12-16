@@ -107,5 +107,6 @@ After changing a challenge, open `index.html?selftest`. It plays every challenge
 ## Notes
 
 - On phones the side panel is split into tabs: Play, Tools, Watch and City.
+- Tao is installable. Where the browser supports it, an **Install** button appears next to Sound, and on iPhone you can use Share → Add to Home Screen. After the first visit it works offline. A new version shows up on the visit after it's published. Change `VERSION` in `sw.js` when you add files the page needs.
 - Light and dark mode follow your system setting. Dark mode is the city at night.
 - Street names, stages and parks are real places in Nairobi, but the layout is simplified to a 7 × 5 grid. Sacco names and matatu crews are made up.

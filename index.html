@@ -15,6 +15,12 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Tao’s map of Nairobi’s central business district at dusk, full of traffic">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Tao">
+<meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1016" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
@@ -140,6 +146,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-speed="4" aria-pressed="false">4×</button>
         </div>
         <button id="soundBtn" aria-pressed="false">Sound off</button>
+        <button id="installBtn" hidden>Install</button>
       </div>
       <div class="mapwrap" id="mapWrap">
         <canvas id="map" tabindex="0" role="application" aria-label="Animated map of Nairobi’s central business district with traffic. Use the arrow keys to move the cursor and Enter to tap."></canvas>
@@ -3157,6 +3164,20 @@ function welcome() {
     [], [{ label: 'Play today’s jam', primary: true, fn: () => $('dailyBtn').click() }, { label: 'Just watch the city' }]);
 }
 
+// installable where the browser offers it; the service worker keeps the city running offline
+let installPrompt = null;
+function setupInstall() {
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('installBtn').hidden = false; });
+  addEventListener('appinstalled', () => { installPrompt = null; $('installBtn').hidden = true; });
+  $('installBtn').onclick = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null; $('installBtn').hidden = true;
+  };
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { /* offline play just isn't available */ });
+}
+
 // ---------- boot ----------
 let lastFrame = 0, acc = 0, lastUI = 0;
 function frame(t) {
@@ -3184,7 +3205,7 @@ function boot() {
   adjustPopulations(true);
   newDay();
   for (let i = 0; i < 200; i++) tick();
-  wire(); fillScenPick(); showTab('play'); syncOutputs(); syncFareUI(); syncButtons(); resize(); updateUI();
+  wire(); setupInstall(); fillScenPick(); showTab('play'); syncOutputs(); syncFareUI(); syncButtons(); resize(); updateUI();
   if (/[?&]selftest\b/.test(location.search)) selfTest();
   else if (/[?&]jam\b/.test(location.search)) {
     // a shared daily result links straight into today's jam
