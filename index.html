@@ -147,6 +147,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         </div>
         <button id="soundBtn" aria-pressed="false">Sound off</button>
         <button id="installBtn" hidden>Install</button>
+        <button id="langBtn" lang="sw">Kiswahili</button>
       </div>
       <div class="mapwrap" id="mapWrap">
         <canvas id="map" tabindex="0" role="application" aria-label="Animated map of Nairobi’s central business district with traffic. Use the arrow keys to move the cursor and Enter to tap."></canvas>
@@ -1856,14 +1857,16 @@ let modalWasPaused = false, modalReturn = null;
 function showModal(title, text, rows, buttons) {
   if ($('modal').hidden) { modalWasPaused = paused; modalReturn = document.activeElement; }
   paused = true;
-  $('modalTitle').textContent = title;
-  $('modalText').textContent = text;
-  $('modalRows').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  $('modalTitle').textContent = tr(title);
+  // a message is translated whole, a share card line by line
+  const whole = tr(text);
+  $('modalText').textContent = whole !== text ? whole : text.split('\n').map(tr).join('\n');
+  $('modalRows').innerHTML = rows.map(([k, v]) => `<dt>${esc(tr(k))}</dt><dd>${esc(tr(v))}</dd>`).join('');
   const box = $('modalBtns');
   box.innerHTML = '';
   for (const b of buttons) {
     const el = document.createElement('button');
-    el.textContent = b.label;
+    el.textContent = tr(b.label);
     if (b.primary) el.className = 'primary';
     el.onclick = () => { hideModal(); if (b.fn) b.fn(); };
     box.appendChild(el);
@@ -2303,8 +2306,9 @@ function shareText(n, r, tries) {
   return `Tao daily jam #${n}${hardDay(n) ? ' (hard Friday)' : ''}: ${pct(r.avg)} flow ${r.won ? '✅' : '❌'} (doing nothing: ${pct(r.par)})\n${r.squares}\n${tail}\n${pageUrl()}?jam`;
 }
 async function copyText(text) {
+  text = text.split('\n').map(tr).join('\n');
   try { await navigator.clipboard.writeText(text); flashHint('Result copied. Paste it anywhere.'); }
-  catch (e) { showModal('Your result', `Copy this and share it:\n\n${text}`, [], [{ label: 'Done', primary: true }]); }
+  catch (e) { showModal('Your result', `${tr('Copy this and share it:')}\n\n${text}`, [], [{ label: 'Done', primary: true }]); }
 }
 function finishDaily(d, won) {
   const wj = worstJunction(scen.d.jam);
@@ -2323,23 +2327,23 @@ function finishDaily(d, won) {
 }
 function syncDaily() {
   const n = dailyNumber(), inDaily = !!(scen.def && scen.def.daily), t = dailyLog.days[n] && dailyLog.days[n].best ? dailyLog.days[n] : null;
-  $('dailyTitle').textContent = `Daily jam #${n}${hardDay(n) ? ', hard Friday' : ''}`;
-  $('dailyBtn').textContent = inDaily ? 'Give up' : t ? 'Play again' : 'Play today’s jam';
+  $('dailyTitle').textContent = tr(`Daily jam #${n}${hardDay(n) ? ', hard Friday' : ''}`);
+  $('dailyBtn').textContent = tr(inDaily ? 'Give up' : t ? 'Play again' : 'Play today’s jam');
   $('dailyBtn').className = inDaily ? '' : 'primary';
   $('dailyShare').hidden = !t || inDaily;
-  $('dailyText').textContent = inDaily ? scen.def.brief
+  $('dailyText').textContent = tr(inDaily ? scen.def.brief
     : t ? `Your best today: ${pct(t.best.avg)} flow ${t.best.squares}. Doing nothing gets ${pct(t.best.par)}.`
     : hardDay(n) ? 'It’s Friday, so it’s a hard one: rain, rush hour and more breakdowns, the same for everyone. Two minutes to do better than doing nothing.'
-    : 'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.';
+    : 'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.');
   const played = Object.keys(dailyLog.days).length, st = streakAt(n), bs = bestStreak();
   $('dailyStreak').hidden = inDaily || !played;
-  $('dailyStreak').textContent = `Last 7 days ${weekStrip(n)}${st ? ` · 🔥 ${st} in a row` : ''}${bs > st ? ` · best ${bs}` : ''}`;
+  $('dailyStreak').textContent = tr(`Last 7 days ${weekStrip(n)}${st ? ` · 🔥 ${st} in a row` : ''}${bs > st ? ` · best ${bs}` : ''}`);
 }
 function fillScenPick() {
   const sel = $('scenPick'), v = sel.value || '0';
-  sel.innerHTML = SCENARIOS.map((s, i) => `<option value="${i}">${esc(s.name)}${scenDone.has(s.id) ? ' · done' : ''}</option>`).join('');
+  sel.innerHTML = SCENARIOS.map((s, i) => `<option value="${i}">${esc(tr(s.name))}${scenDone.has(s.id) ? tr(' · done') : ''}</option>`).join('');
   sel.value = v;
-  $('scenBrief').textContent = SCENARIOS[+sel.value].brief;
+  $('scenBrief').textContent = tr(SCENARIOS[+sel.value].brief);
 }
 
 // ---------- rendering ----------
@@ -2495,7 +2499,7 @@ function renderStatic() {
       // keep the words the right way up
       if (ang > Math.PI / 2 + .01 || ang < -Math.PI / 2 + .01) ang += Math.PI;
       g.save(); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2); g.rotate(ang);
-      g.font = `800 6.5px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('MATATU ONLY', 0, .5);
+      g.font = `800 6.5px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText(tr('MATATU ONLY'), 0, .5);
       g.restore();
     }
   }
@@ -2511,7 +2515,7 @@ function renderStatic() {
     }
     const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
     g.font = `700 8px ${FONT}`;
-    const label = rd.locked ? 'Roadworks' : 'Closed', tw = g.measureText(label).width + 8;
+    const label = tr(rd.locked ? 'Roadworks' : 'Closed'), tw = g.measureText(label).width + 8;
     g.fillStyle = '#f26a1b'; rrect(g, mx - tw / 2, my - 6, tw, 12, 3); g.fill();
     g.fillStyle = '#fff'; g.fillText(label, mx, my + .5);
   }
@@ -3049,6 +3053,321 @@ function trapped() {
 }
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 
+// ---------- language ----------
+// English is written in the code. In Kiswahili, text is translated where it reaches the screen: exact strings
+// from SW, then the first matching pattern in SW_P. Names of streets, stages, Saccos, routes and matatus stay
+// as they are. Anything without a translation shows in English, so a new message never breaks.
+let lang = 'en';
+try { lang = localStorage.getItem('tao-lang') === 'sw' ? 'sw' : 'en'; } catch (e) { /* storage unavailable */ }
+if (/[?&]lang=sw\b/.test(location.search)) lang = 'sw';
+const SW = new Map(Object.entries({
+  // the day
+  'Dawn': 'Alfajiri', 'Early morning': 'Asubuhi na mapema', 'Morning rush': 'Msongamano wa asubuhi', 'Late morning': 'Kabla ya mchana',
+  'Midday': 'Mchana', 'Afternoon': 'Alasiri', 'Golden hour, evening rush': 'Jua la jioni, msongamano wa jioni', 'Evening rush': 'Msongamano wa jioni',
+  'Evening': 'Jioni', 'Late night': 'Usiku sana', 'Midnight': 'Saa sita usiku', ' · paused': ' · imesimama',
+  'None': 'Hakuna', 'A little': 'Kidogo', 'Some': 'Wachache', 'Lots': 'Wengi', 'Everyone': 'Wote',
+  // what happened to a vehicle
+  'It left the city.': 'Imeondoka mjini.', 'It was towed away.': 'Imevutwa.', 'It gave up and left the city.': 'Imechoka ikaondoka mjini.',
+  'It was towed out of the motorcade’s way.': 'Imevutwa kutoka njia ya msafara.',
+  'ran a red light': 'ameruka taa nyekundu', 'held the stage too long': 'amekaa stage muda mrefu', 'overloaded': 'amejaza kupita kiasi',
+  'got in the way of the motorcade': 'amezuia msafara',
+  // alerts and messages
+  'Every main road is closed somewhere, so the motorcade went another way.': 'Kila barabara kuu imefungwa mahali fulani, kwa hivyo msafara umepita njia nyingine.',
+  'No street is open long enough for a march.': 'Hakuna barabara iliyo wazi ya kutosha kwa maandamano.',
+  'Gridlock warning: traffic across the CBD has nearly stopped.': 'Tahadhari: magari karibu yote CBD yamesimama.',
+  'It’s started raining. Good luck.': 'Mvua imeanza. Kila la heri.', 'Rush hour is here.': 'Saa za msongamano zimefika.',
+  'Nowhere': 'Hakuna', 'New best shift': 'Zamu bora mpya', 'Gridlock wins': 'Jam imeshinda',
+  'There’s no way into town for that route right now. Open a road and try again.': 'Hakuna njia ya kuingia mjini kwa route hiyo sasa hivi. Fungua barabara ujaribu tena.',
+  'Best shift yet': 'Zamu yako bora kabisa', 'Shift over': 'Zamu imeisha', 'A bad day on the road': 'Siku mbaya barabarani',
+  'Trips': 'Safari', 'Passengers': 'Abiria', 'Fares': 'Nauli', 'Fuel': 'Mafuta', 'Kanjo fines': 'Faini za kanjo', 'Take-home': 'Mfukoni',
+  'Your best': 'Bora yako', 'Drive again': 'Endesha tena', 'Copy result': 'Nakili matokeo', 'Back to the city': 'Rudi mjini',
+  'no kanjo': 'bila kanjo',
+  'Passengers carried': 'Abiria waliobebwa', 'Busiest stage': 'Stage yenye shughuli nyingi', 'Busiest route': 'Route yenye abiria wengi',
+  'Top Sacco': 'Sacco bora', 'Worst road': 'Barabara mbaya zaidi', 'Nowhere, somehow': 'Hakuna, ajabu', 'Worst junction': 'Makutano mabaya zaidi',
+  'Low point': 'Wakati mbaya zaidi', 'None worth mentioning': 'Hakuna cha kutaja', 'Red lights run': 'Taa nyekundu zilizorukwa',
+  'Matatus pulled over': 'Matatu zilizosimamishwa', 'Drivers who gave up': 'Madereva waliokata tamaa',
+  'Midnight. The matatus are parked and the touts have gone home. Here’s how the day went.': 'Saa sita usiku. Matatu zimeegeshwa na makanga wamerudi nyumbani. Hivi ndivyo siku ilivyokwenda.',
+  'Start a new day': 'Anza siku mpya',
+  // challenges
+  'Jam buster': 'Vunja jam', 'Rainy rush, Moi Avenue closed': 'Mvua na msongamano, Moi Avenue imefungwa', 'Sacco boss': 'Bosi wa Sacco',
+  'Clear Kencom by 8am': 'Safisha Kencom kabla ya saa mbili', 'Roadworks at Railways': 'Ujenzi Railways', 'Tow trucks on strike': 'Magari ya kuvuta yamegoma',
+  'Matatus first': 'Matatu kwanza', 'After the rally': 'Baada ya mkutano', 'Lights the wrong way': 'Taa zimepangwa vibaya',
+  'A flood of cars and ten breakdowns have locked up the CBD. Get traffic flow above 55% and hold it there for 8 seconds, within 90 seconds. Tap breakdowns to tow them, and build or close roads. You can’t change how much traffic there is.':
+    'Mafuriko ya magari na magari kumi yaliyoharibika yamefunga CBD. Panda mtiririko juu ya 55% na uudumishe kwa sekunde 8, ndani ya sekunde 90. Gusa magari yaliyoharibika uyavute, na ujenge au ufunge barabara. Huwezi kubadilisha idadi ya magari.',
+  'It’s 5:30pm, it’s pouring, and Moi Avenue is shut from Kenyatta Avenue to Ronald Ngala Street. The diversions on Kimathi Street and Accra Road are full of breakdowns. Keep average flow above 60% for two minutes. Tow, build bypasses and close roads.':
+    'Ni 5:30pm, mvua inanyesha, na Moi Avenue imefungwa kutoka Kenyatta Avenue hadi Ronald Ngala Street. Michepuko ya Kimathi Street na Accra Road imejaa magari yaliyoharibika. Dumisha wastani wa mtiririko juu ya 60% kwa dakika mbili. Vuta magari, jenga michepuko na ufunge barabara.',
+  'You’ve just taken over Rongai Rockets, and the last manager set the fare at KSh 150. Use the fare slider under “Sacco fare war” to earn more per matatu than both rivals over the next two minutes. Too cheap and you work for nothing. Too dear and nobody boards.':
+    'Umechukua usimamizi wa Rongai Rockets, na meneja aliyepita aliweka nauli KSh 150. Tumia kitelezi cha nauli chini ya “Vita vya nauli vya Sacco” upate zaidi kwa kila matatu kuliko wapinzani wote wawili katika dakika mbili zijazo. Ukipunguza sana unafanya kazi bure. Ukiongeza sana hakuna anayepanda.',
+  'It’s 7am. Kencom is overflowing, and breakdowns have blocked every road into the stage. Get the Kencom queue under 15 before the clock hits 8am.':
+    'Ni saa moja asubuhi. Kencom imefurika, na magari yaliyoharibika yamefunga kila barabara inayoingia stage. Shusha foleni ya Kencom chini ya 15 kabla ya saa mbili asubuhi.',
+  'It’s 5:30pm. Roadworks have shut every road into Railways, and the route 111 crowd heading home to Ngong is piling up. Get the 111 queue under 10 within two minutes. The roadworks stay closed, so you’ll have to build another way in.':
+    'Ni 5:30pm. Ujenzi umefunga kila barabara inayoingia Railways, na umati wa route 111 unaoenda nyumbani Ngong unaongezeka. Shusha foleni ya 111 chini ya 10 ndani ya dakika mbili. Ujenzi utabaki umefungwa, kwa hivyo itabidi ujenge njia nyingine ya kuingia.',
+  'It’s 10am and the county tow trucks are on strike. Breakdowns line both sides of Moi Avenue and Kenyatta Avenue, and nobody can clear them. Keep average flow above 60% for two minutes. All you have is One way: on a one-way road, traffic overtakes a breakdown in the spare lane.':
+    'Ni saa nne asubuhi na magari ya kuvuta ya kaunti yamegoma. Magari yaliyoharibika yamejaa pande zote za Moi Avenue na Kenyatta Avenue, na hakuna anayeweza kuyaondoa. Dumisha wastani wa mtiririko juu ya 60% kwa dakika mbili. Una Njia moja pekee: kwenye barabara ya njia moja, magari yanapita gari lililoharibika kwenye laini ya ziada.',
+  'It’s 7:30am. The CBD is full of private cars, and the matatus are stuck behind them while the queues at every stage grow. Get 790 people on board in two minutes. All you have today is Matatu lane: cars and bodas have to go around.':
+    'Ni saa moja na nusu asubuhi. CBD imejaa magari ya binafsi, na matatu zimekwama nyuma yao huku foleni kwenye kila stage zikiongezeka. Pakia abiria 790 ndani ya dakika mbili. Leo una Laini ya matatu pekee: magari na boda lazima wazunguke.',
+  'A rally at Uhuru Park has just ended, and thousands are walking to Kencom for a matatu home, crossing wherever they like. Traffic around Kencom and Koja stops for every one of them. You have three footbridges. Keep average flow on the roads around Kencom and Koja above 50% for two minutes.':
+    'Mkutano Uhuru Park umeisha, na maelfu wanatembea kwenda Kencom kuchukua matatu ya nyumbani, wakivuka popote wanapotaka. Magari karibu na Kencom na Koja yanasimama kwa kila mmoja wao. Una madaraja matatu ya miguu. Dumisha wastani wa mtiririko kwenye barabara za karibu na Kencom na Koja juu ya 50% kwa dakika mbili.',
+  'It’s 5:30pm. Roadworks have shut every street across Moi Avenue and Accra Road except Kenyatta Avenue, so everyone crossing town has to use it, and somebody at City Hall has just retimed its lights. Keep average flow above 40% for two minutes, using Light timing.':
+    'Ni 5:30pm. Ujenzi umefunga kila barabara inayovuka Moi Avenue na Accra Road isipokuwa Kenyatta Avenue, kwa hivyo kila anayevuka mji lazima aitumie, na mtu fulani City Hall amebadilisha muda wa taa zake. Dumisha wastani wa mtiririko juu ya 40% kwa dakika mbili, ukitumia Muda wa taa.',
+  'Flow at the end': 'Mtiririko mwishoni', 'Average flow': 'Wastani wa mtiririko', 'Kencom queue': 'Foleni ya Kencom', 'Route 111 queue': 'Foleni ya route 111',
+  'On board': 'Abiria ndani', 'Average flow around Kencom and Koja': 'Wastani wa mtiririko karibu na Kencom na Koja',
+  'You did it': 'Umeweza', 'Not this time': 'Si safari hii', 'The city won this round. Try a different approach.': 'Jiji limeshinda raundi hii. Jaribu mbinu nyingine.',
+  'Time': 'Muda', 'Try again': 'Jaribu tena', ' · done': ' · imekamilika',
+  // daily jam
+  'Doing nothing': 'Bila kufanya chochote', 'No moves': 'Hakuna hatua', 'Result copied. Paste it anywhere.': 'Matokeo yamenakiliwa. Yabandike popote.',
+  'Your result': 'Matokeo yako', 'Copy this and share it:': 'Nakili hii uishiriki:', 'Done': 'Sawa', 'Needed': 'Ulihitaji', 'You got': 'Ulipata',
+  'Give up': 'Acha', 'Play again': 'Cheza tena', 'Play today’s jam': 'Cheza jam ya leo', 'Setting up…': 'Inaandaliwa…',
+  'It’s Friday, so it’s a hard one: rain, rush hour and more breakdowns, the same for everyone. Two minutes to do better than doing nothing.':
+    'Ni Ijumaa, kwa hivyo ni ngumu: mvua, saa za msongamano na magari mengi yaliyoharibika, sawa kwa kila mtu. Dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
+  'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.':
+    'Jiji lile lile lililoharibika kwa kila mtu leo. Dakika mbili za kufanya vizuri kuliko kutofanya chochote, kisha ushiriki alama yako.',
+  // the map
+  'MATATU ONLY': 'MATATU PEKEE', 'Roadworks': 'Ujenzi', 'Closed': 'Imefungwa',
+  // taps
+  'The new bypass': 'Mchepuko mpya', 'Towed. The motorcade is moving again.': 'Imevutwa. Msafara unaendelea.', 'No vehicle there. Tap right on top of one.': 'Hakuna gari hapo. Gusa juu yake kabisa.',
+  'Towed away.': 'Imevutwa.', 'Tap on a lane to stall a vehicle there.': 'Gusa laini ili kuharibu gari hapo.', 'Too crowded there. Try another spot.': 'Kumejaa hapo. Jaribu mahali pengine.',
+  'Every neighbour is already connected. Try another junction.': 'Majirani wote tayari wameunganishwa. Jaribu makutano mengine.',
+  'The new bypass is open. Watch drivers find it.': 'Mchepuko mpya umefunguliwa. Tazama madereva wakiugundua.',
+  'Tap a junction with traffic lights.': 'Gusa makutano yenye taa za trafiki.', 'Tap the middle of a road, between two junctions.': 'Gusa katikati ya barabara, kati ya makutano mawili.',
+  'Those are roadworks. They stay closed for this challenge.': 'Huo ni ujenzi. Utabaki umefungwa katika changamoto hii.',
+  'Uhuru Highway is already a dual carriageway. Try a street in town.': 'Uhuru Highway tayari ina laini mbili kila upande. Jaribu barabara ya mjini.',
+  // buttons
+  'Play': 'Cheza', 'Pause': 'Simamisha', 'Start challenge': 'Anza changamoto', 'Fare war on': 'Vita vya nauli vinaendelea', 'Start a fare war': 'Anzisha vita vya nauli',
+  'Sound on': 'Sauti iko', 'Sound off': 'Sauti imezimwa', 'End shift': 'Maliza zamu', 'Start a shift': 'Anza zamu', 'Start driving': 'Anza kuendesha',
+  // hints
+  'You’re driving the matatu in the yellow ring. Tap an arrow at the next junction to pick your turn. At a stage, tap Leave stage when you’ve got enough passengers.':
+    'Unaendesha matatu iliyo kwenye duara la njano. Gusa mshale kwenye makutano yanayofuata uchague njia. Kwenye stage, gusa Toka stage ukiwa na abiria wa kutosha.',
+  'You’re the traffic cop. Tap a junction to switch it: east–west green, north–south green, or hold everyone. Other tools still work away from junctions.':
+    'Wewe ndiye trafiki. Gusa makutano kuyabadilisha: kijani mashariki–magharibi, kijani kaskazini–kusini, au simamisha wote. Zana nyingine zinafanya kazi mbali na makutano.',
+  'Tap any vehicle to follow it around the city.': 'Gusa gari lolote ulifuate mjini.',
+  'Tap a lane to stall a vehicle there. Tap a broken-down vehicle to tow it away.': 'Gusa laini ili kuharibu gari hapo. Gusa gari lililoharibika ulivute.',
+  'Now tap a highlighted junction to build the road, or tap the same junction to cancel.': 'Sasa gusa makutano yaliyoangaziwa ujenge barabara, au gusa makutano yale yale kughairi.',
+  'Tap a junction, then a neighbouring junction (diagonals too) to build a road.': 'Gusa makutano, kisha makutano jirani (hata ya mshazari) ujenge barabara.',
+  'Tap a road to close it. Tap a closed road to reopen it.': 'Gusa barabara uifunge. Gusa barabara iliyofungwa uifungue tena.',
+  'Tap a road to make it one way. Tap again to flip it, and once more to make it two-way. Both lanes of a one-way road go the same way, so traffic can overtake.':
+    'Gusa barabara iwe ya njia moja. Gusa tena kubadilisha upande, na mara nyingine iwe ya pande mbili. Laini zote za barabara ya njia moja zinaenda upande mmoja, kwa hivyo magari yanaweza kupita.',
+  'Tap a road to keep it for matatus (and kanjo). Tap it again to open it to everyone.': 'Gusa barabara iwe ya matatu (na kanjo) pekee. Gusa tena uifungue kwa wote.',
+  'Tap a road to put a footbridge over it, so people cross above the traffic instead of through it. Tap it again to take it down.':
+    'Gusa barabara uweke daraja la miguu juu yake, ili watu wavuke juu ya magari badala ya katikati yao. Gusa tena ulibomoe.',
+  'Tap a junction with lights: a longer green east–west, then north–south, then back to even.': 'Gusa makutano yenye taa: kijani zaidi mashariki–magharibi, kisha kaskazini–kusini, kisha sawa tena.',
+  // the follow card
+  'Broken down, hazards on': 'Imeharibika, taa za hatari zinawaka', 'Pulled over by kanjo': 'Imesimamishwa na kanjo', 'Booking a matatu crew': 'Inaandika dereva na makanga',
+  'Full, about to leave': 'Imejaa, inakaribia kuondoka', 'Stopped': 'Imesimama', 'Tap any vehicle on the map to follow it.': 'Gusa gari lolote kwenye ramani ulifuate.',
+  'Boda boda': 'Boda boda', 'Private car': 'Gari la binafsi', 'County kanjo patrol': 'Doria ya kanjo wa kaunti', 'Rider plus one': 'Mwendeshaji na abiria mmoja',
+  'Just the rider': 'Mwendeshaji peke yake', 'Two askaris': 'Askari wawili', 'Kanjo patrol': 'Doria ya kanjo', 'shaking the windows': 'inatikisa madirisha',
+  'turned down low': 'sauti ya chini', 'Road': 'Barabara', 'Heading to': 'Inaelekea', 'Music': 'Muziki', 'Kanjo': 'Kanjo',
+  // headline and subline
+  'The city is empty. Add some traffic.': 'Jiji liko tupu. Ongeza magari.', 'Traffic is flowing. Enjoy it while it lasts.': 'Magari yanatiririka. Furahia kabla haijaisha.',
+  'Total gridlock. Only the bodas are moving.': 'Jam kamili. Boda pekee ndizo zinasonga.',
+  'Rain has pushed fares up and half the bodas have taken shelter.': 'Mvua imepandisha nauli na nusu ya boda zimejificha.',
+  'Power cut: every junction is a negotiation.': 'Stima imepotea: kila makutano ni mazungumzo.', 'Rush hour is on.': 'Ni saa za msongamano.',
+  'Long queues at the stages: matatus can’t keep up.': 'Foleni ndefu kwenye stage: matatu hazitoshi.', 'Kanjo are chasing a matatu.': 'Kanjo wanafukuza matatu.',
+  'Drains are blocked and the low junctions are flooding.': 'Mitaro imeziba na makutano ya chini yanafurika.',
+  'Fare war: the Saccos are undercutting each other.': 'Vita vya nauli: Sacco zinashushiana bei.',
+  'It’s late. The streets are quieter and fares are up.': 'Ni usiku. Barabara ziko tulivu na nauli iko juu.',
+  // huds
+  'Pulled over by kanjo.': 'Umesimamishwa na kanjo.', 'Keep flow above 70%.': 'Dumisha mtiririko juu ya 70%.',
+  // panels and events
+  'Nothing yet. Give it a minute.': 'Bado hakuna kitu. Subiri kidogo.', 'Today so far': 'Leo hadi sasa',
+  'Rain! Fares jump and bodas run for cover.': 'Mvua! Nauli zinapanda na boda zinakimbia kujificha.', 'The rain has stopped.': 'Mvua imekoma.',
+  'Rush hour! Everyone is on the road at once.': 'Saa za msongamano! Kila mtu yuko barabarani wakati mmoja.', 'Rush hour is easing off.': 'Msongamano unapungua.',
+  'Power cut. The lights are out.': 'Stima imepotea. Taa zimezimika.', 'Power is back. The lights are working.': 'Stima imerudi. Taa zinafanya kazi.',
+  'The tow trucks have cleared the roads.': 'Magari ya kuvuta yamesafisha barabara.',
+  'Finish or give up on the challenge first. The link shares your own city.': 'Maliza au uache changamoto kwanza. Kiungo kinashiriki jiji lako mwenyewe.',
+  'Link copied. It brings your roads, traffic, fuel price, events and the time.': 'Kiungo kimenakiliwa. Kinabeba barabara zako, magari, bei ya mafuta, matukio na saa.',
+  'Couldn’t copy automatically. The link is in your address bar.': 'Imeshindwa kunakili. Kiungo kiko kwenye upau wa anwani.',
+  'Welcome to Tao': 'Karibu Tao', 'Just watch the city': 'Tazama jiji tu',
+  'A pocket Nairobi CBD, already running.\n\n• Tap a matatu to follow it.\n• Break something, close a road or build a bypass, and watch the city work around it.\n• Or take on today’s jam: the same broken city for everyone, and a score to share.':
+    'CBD ya Nairobi mfukoni, tayari inaendelea.\n\n• Gusa matatu uifuate.\n• Haribu kitu, funga barabara au jenga mchepuko, kisha uone jiji likijipanga.\n• Au jaribu jam ya leo: jiji lile lile lililoharibika kwa kila mtu, na alama ya kushiriki.',
+  // the page itself
+  'A pocket Nairobi CBD. Matatus chase passengers and wait to fill up, bodas squeeze through every gap, and people cross wherever they like. Break something and watch the city work around it.':
+    'CBD ya Nairobi mfukoni. Matatu zinakimbizana na abiria na kusubiri kujaa, boda zinapenya kila nafasi, na watu wanavuka popote wanapotaka. Haribu kitu na uone jiji likijipanga upya.',
+  'City map': 'Ramani ya jiji', 'Simulation speed': 'Kasi', 'Install': 'Sakinisha',
+  'Animated map of Nairobi’s central business district with traffic. Use the arrow keys to move the cursor and Enter to tap.':
+    'Ramani ya CBD ya Nairobi yenye magari yanayosonga. Tumia vitufe vya mishale kusogeza kielekezi na Enter kugusa.',
+  'points ·': 'pointi ·', '· best': '· bora', 'left': 'zimebaki', 'Leave stage': 'Toka stage', 'Run reds': 'Ruka taa', 'Challenge': 'Changamoto',
+  'Points': 'Pointi', 'Time survived': 'Muda uliodumu', 'Best score': 'Alama bora', 'Traffic is flowing.': 'Magari yanatiririka.',
+  'Panel sections': 'Sehemu', 'Tools': 'Zana', 'Watch': 'Tazama', 'City': 'Jiji', 'Live stats': 'Takwimu',
+  'Traffic flow': 'Mtiririko wa magari', 'Fare to Westlands': 'Nauli hadi Westlands', 'Waiting at stages': 'Wanaosubiri kwenye stage',
+  'Jaywalking now': 'Wanaovuka ovyo sasa', 'Vehicles on the road': 'Magari barabarani', 'Daily jam': 'Jam ya leo', 'Copy my result': 'Nakili matokeo yangu',
+  'What your tap does': 'Kugusa kwako kunafanya nini', 'Tool': 'Zana', 'Follow': 'Fuata', 'Break down': 'Haribu gari', 'Build road': 'Jenga barabara',
+  'Close road': 'Funga barabara', 'One way': 'Njia moja', 'Matatu lane': 'Laini ya matatu', 'Footbridge': 'Daraja la miguu', 'Light timing': 'Muda wa taa',
+  'Copy link to this city': 'Nakili kiungo cha jiji hili',
+  'The link remembers your roads, traffic, fuel price, events and the time of day.': 'Kiungo kinakumbuka barabara zako, magari, bei ya mafuta, matukio na saa ya siku.',
+  'Events': 'Matukio', 'Rain': 'Mvua', 'Rush hour': 'Saa za msongamano', 'Power cut': 'Stima imepotea', 'Kanjo patrols': 'Doria za kanjo',
+  'Tow everything': 'Vuta yote', 'VIP motorcade': 'Msafara wa VIP', 'Maandamano': 'Maandamano', 'Surprises': 'Mshangao',
+  'With surprises on, motorcades and marches turn up by themselves. In the rain, low junctions flood: tap a puddle to clear the drain.':
+    'Mshangao ukiwa umewashwa, misafara na maandamano yanakuja yenyewe. Mvua ikinyesha, makutano ya chini yanafurika: gusa dimbwi kuzibua mtaro.',
+  'Following': 'Unafuata', 'Traffic alerts': 'Taarifa za trafiki', 'Time of day': 'Saa ya siku', 'Pause time': 'Simamisha saa',
+  'Clock speed': 'Kasi ya saa', 'Slow': 'Polepole', 'Fast': 'Haraka', 'Very fast': 'Haraka sana', 'Jump to': 'Ruka hadi', 'Pick a time…': 'Chagua saa…',
+  '6:00am, dawn': '6:00am, alfajiri', '7:30am, morning rush': '7:30am, msongamano wa asubuhi', '12:30pm, midday': '12:30pm, mchana',
+  '5:30pm, evening rush': '5:30pm, msongamano wa jioni', '6:30pm, golden hour': '6:30pm, jua la jioni', '9:30pm, night': '9:30pm, usiku',
+  '11:15pm, late night': '11:15pm, usiku sana', 'Sacco fare war': 'Vita vya nauli vya Sacco', 'Fare': 'Nauli', 'Carried': 'Waliobebwa',
+  'Earnings': 'Mapato', 'Fuel, KSh/l': 'Mafuta, KSh/l', 'Set a fare by hand': 'Weka nauli mwenyewe', 'No, Saccos decide': 'Hapana, Sacco ziamue',
+  'Routes': 'Route', 'Loads at': 'Inapakia', 'Waiting': 'Wanaosubiri', 'Saccos': 'Sacco', 'Drive a matatu': 'Endesha matatu',
+  'Take the wheel of a nganya for a three-minute shift. Pick your turns, fill up at the stage, leave when you’re ready, and decide whether red lights are for you. Fares in, fuel and kanjo fines out.':
+    'Shika usukani wa nganya kwa zamu ya dakika tatu. Chagua njia zako, jaza kwenye stage, ondoka ukiwa tayari, na uamue kama taa nyekundu ni zako. Nauli inaingia, mafuta na faini za kanjo zinatoka.',
+  'You are the traffic cop': 'Wewe ndiye trafiki',
+  'Automatic lights switch off. Tap junctions to choose who gets green and keep the city moving above 70% flow. It gets harder.':
+    'Taa za kiotomatiki zinazimwa. Gusa makutano uchague nani apate kijani na udumishe mtiririko juu ya 70%. Inazidi kuwa ngumu.',
+  'Challenges': 'Changamoto', 'Pick one': 'Chagua moja', 'Population': 'Idadi', 'Matatus': 'Matatu', 'Boda bodas': 'Boda boda',
+  'Cars': 'Magari ya binafsi', 'Pedestrians': 'Watembea kwa miguu', 'Kanjo units': 'Vikosi vya kanjo', 'Jaywalking': 'Kuvuka ovyo',
+}));
+// a vehicle named in a message, as a noun and the prefix its verb takes
+const SW_WHAT = { matatu: ['Matatu', 'i'], car: ['Gari', 'li'], boda: ['Boda', 'i'], 'kanjo truck': ['Lori la kanjo', 'li'],
+  'A boda': ['Boda', 'i'], 'A kanjo truck': ['Lori la kanjo', 'li'], 'A car': ['Gari', 'li'] };
+const swWhat = w => { const m = w.match(/^Matatu “(.+)”$/); return m ? [`Matatu “${m[1]}”`, 'i'] : SW_WHAT[w] || [w, 'i']; };
+const swName = s => s === 'the new bypass' ? 'mchepuko mpya' : s === 'The new bypass' ? 'Mchepuko mpya' : s.replace(/ via /, ' kupitia ');
+const swWhere = s => s.replace(/^ near /, ' karibu na ').replace(/^ at /, ' kwenye ');
+const SW_P = [
+  [/^It left the CBD for (.+) with (\d+) passengers? on board\.$/, (m, a, n) => `Imeondoka CBD kwenda ${a} na abiria ${n}.`],
+  [/^“(.+)” is fleeing kanjo near (.+)\.$/, (m, a, b) => `“${a}” inatoroka kanjo karibu na ${b}.`],
+  [/^Kanjo swoop near (.+): (\d+) matatus pulled over\.$/, (m, a, n) => `Msako wa kanjo karibu na ${a}: matatu ${n} zimesimamishwa.`],
+  [/^Kanjo pulled over “(.+)” on (.+) near (.+)\.$/, (m, a, b, c) => `Kanjo wamesimamisha “${a}” kwenye ${swName(b)} karibu na ${c}.`],
+  [/^Price war at (.+): (.+) drops to KSh (\d+)\.$/, (m, a, b, f) => `Vita vya bei ${a}: ${b} inashusha nauli hadi KSh ${f}.`],
+  [/^VIP motorcade approaching (.+) in (\d+) ?(?:seconds|s)\. Clear the corridor!$/, (m, a, n) => `Msafara wa VIP unakaribia ${a} baada ya sekunde ${n}. Safisha njia!`],
+  [/^Police have shut (.+) for the motorcade\. Cross traffic is being held\.$/, (m, a) => `Polisi wamefunga ${a} kwa ajili ya msafara. Magari ya kuvuka yamezuiwa.`],
+  [/^The motorcade is stuck behind a breakdown near (.+)\. (Tow it, fast|Tap it to tow it)!$/, (m, a, b) => `Msafara umekwama nyuma ya gari lililoharibika karibu na ${a}. ${b === 'Tow it, fast' ? 'Livute, haraka!' : 'Ligusa ulivute!'}`],
+  [/^The motorcade has gone\. (.+) reopens after (\d+) seconds(?:, and kanjo are after (\d+) matatus? that got in the way)?\.$/,
+    (m, a, s, n) => `Msafara umepita. ${a} imefunguliwa baada ya sekunde ${s}${n ? `, na kanjo wanatafuta matatu ${n} zilizozuia njia` : ''}.`],
+  [/^Maandamano on (.+?)((?: near| at) .+)?\. Matatus are diverting through the side streets\.$/, (m, a, w) => `Maandamano kwenye ${a}${w ? swWhere(w) : ''}. Matatu zinapita barabara za pembeni.`],
+  [/^The march on (.+?) has dispersed((?: near| at) .+)?\.$/, (m, a, w) => `Maandamano kwenye ${a} yametawanyika${w ? swWhere(w) : ''}.`],
+  [/^Blocked drain flooding (.+?)( near .+)?\. Traffic is crawling through the water\.$/, (m, a, w) => `Mtaro ulioziba unafurisha ${a}${w ? swWhere(w) : ''}. Magari yanatambaa ndani ya maji.`],
+  [/^The drain crew is still busy\. Ready in (\d+) seconds\.$/, (m, n) => `Wafanyakazi wa mitaro bado wako kazini. Watakuwa tayari baada ya sekunde ${n}.`],
+  [/^Drain cleared at (.+)\. Traffic is picking up\.$/, (m, a) => `Mtaro umezibuliwa ${a}. Magari yanaanza kusonga.`],
+  [/^Jam building near (.+): (\d+) vehicles stuck, the worst of it on (.+)\.$/, (m, a, n, r) => `Jam inaongezeka karibu na ${a}: magari ${n} yamekwama, hasa kwenye ${swName(r)}.`],
+  [/^Boda swarm squeezing past (.+)\.$/, (m, a) => `Kundi la boda linapenya karibu na ${a}.`],
+  [/^Long queue at (.+): (\d+) waiting, most of them for the (.+) to (.+)\.$/, (m, a, n, r, d) => `Foleni ndefu ${a}: watu ${n} wanasubiri, wengi wao wa ${r} kwenda ${d}.`],
+  [/^Stalled (.+?) near (.+) is backing up (.+)\.$/, (m, w, a, r) => { const [n, p] = swWhat(w); return `${n} ${p === 'li' ? 'lililoharibika' : 'iliyoharibika'} karibu na ${a} ${p}nazuia magari kwenye ${swName(r)}.`; }],
+  [/^Stalled (.+?) near (.+) backing up traffic toward (.+)\.$/, (m, w, a, b) => { const [n, p] = swWhat(w); return `${n} ${p === 'li' ? 'lililoharibika' : 'iliyoharibika'} karibu na ${a} ${p}narudisha magari nyuma hadi ${b}.`; }],
+  [/^(Matatu “.+”|A boda|A kanjo truck|A car) stalled on (.+) near (.+)\.$/, (m, w, r, a) => { const [n, p] = swWhat(w); return `${n} ${p}meharibika kwenye ${swName(r)} karibu na ${a}.`; }],
+  [/^(Matatu “.+”|A boda|A kanjo truck|A car) stalled near (.+), backing up traffic toward (.+)\.$/, (m, w, a, b) => { const [n, p] = swWhat(w); return `${n} ${p}meharibika karibu na ${a}, ${p}narudisha magari nyuma hadi ${b}.`; }],
+  [/^Shift level (\d+)\. More traffic on the way\.$/, (m, n) => `Kiwango cha ${n}. Magari zaidi yanakuja.`],
+  [/^Breakdown on (.+) near (.+)\.$/, (m, r, a) => `Gari limeharibika kwenye ${swName(r)} karibu na ${a}.`],
+  [/^Shift over after (.+) with (\d+) points\. Worst junction: (.+)\.$/, (m, t, p, w) => `Zamu imeisha baada ya ${t} na pointi ${p}. Makutano mabaya zaidi: ${tr(w)}.`],
+  [/^Tao traffic cop: (\d+) points$/, (m, p) => `Tao, trafiki: pointi ${p}`],
+  [/^Survived (.+) · Worst junction: (.+)$/, (m, t, w) => `Nimedumu ${t} · Makutano mabaya zaidi: ${tr(w)}`],
+  [/^You’re driving “(.+)” on route (.+) to (.+) for (.+)\. Drop your commuters at (.+) and load up\.$/, (m, v, r, d, s, st) => `Unaendesha “${v}”, route ${r} kwenda ${d}, ya ${s}. Shusha abiria wako ${st} kisha upakie.`],
+  [/^Trip (\d+) done: (\d+) passengers? home to (.+)\. Back into town with (\d+) more\.$/, (m, t, n, d, k) => `Safari ya ${t} imekamilika: abiria ${n} wamefika ${d}. Unarudi mjini na wengine ${k}.`],
+  [/^Kanjo got you: a KSh (.+) fine and a long talk by the roadside\.$/, (m, f) => `Kanjo wamekushika: faini ya KSh ${f} na mazungumzo marefu kando ya barabara.`],
+  [/^Shift over: (.+) take-home in “(.+)”\.$/, (m, a, v) => `Zamu imeisha: ${a} mfukoni ndani ya “${v}”.`],
+  [/^“(.+)”, route (.+) to (.+)\.$/, (m, v, r, d) => `“${v}”, route ${r} kwenda ${d}.`],
+  [/^Tao matatu shift: (.+) take-home in “(.+)”, route (.+) to (.+)$/, (m, a, v, r, d) => `Tao, zamu ya matatu: ${a} mfukoni ndani ya “${v}”, route ${r} kwenda ${d}`],
+  [/^(\d+) trips?$/, (m, n) => `safari ${n}`], [/^(\d+) passengers$/, (m, n) => `abiria ${n}`], [/^(\d+) kanjo fines?$/, (m, n) => `faini ${n} za kanjo`],
+  [/^(.+), ([\d,]+) boarded$/, (m, a, n) => `${a}, abiria ${n}`],
+  [/^(.+) to (.+), ([\d,]+) carried$/, (m, r, d, n) => `${r} kwenda ${d}, abiria ${n}`],
+  [/^(\d+%) flow at (.+)$/, (m, f, t) => `mtiririko ${f} saa ${t}`],
+  [/^Midnight\. Day (\d+) is done\.$/, (m, n) => `Saa sita usiku. Siku ya ${n} imeisha.`],
+  [/^Day (\d+) in the CBD$/, (m, n) => `Siku ya ${n} katika CBD`],
+  [/^Flow (\d+%)\. Hold it for (\d+) more seconds\.$/, (m, f, n) => `Mtiririko ${f}. Udumishe kwa sekunde ${n} zaidi.`],
+  [/^Flow (\d+%)\. Get it above 55%\.$/, (m, f) => `Mtiririko ${f}. Upandishe juu ya 55%.`],
+  [/^Average flow (\d+%), now (\d+%)\. Keep it above (\d+%)\.$/, (m, a, b, c) => `Wastani wa mtiririko ${a}, sasa ${b}. Udumishe juu ya ${c}.`],
+  [/^You: (.+) a matatu\. Best rival: (.+)\.$/, (m, a, b) => `Wewe: ${a} kwa kila matatu. Mpinzani bora: ${b}.`],
+  [/^Kencom: (\d+) waiting\. It’s (.+)\.$/, (m, n, t) => `Kencom: watu ${n} wanasubiri. Ni ${t}.`],
+  [/^Route 111 at Railways: (\d+) waiting\. Get it under 10\.$/, (m, n) => `Route 111 Railways: watu ${n} wanasubiri. Ishushe chini ya 10.`],
+  [/^(\d+) of (\d+) on board\.$/, (m, a, b) => `Abiria ${a} kati ya ${b}.`],
+  [/^Around Kencom and Koja: average flow (\d+%), now (\d+%)\. Keep it above (\d+%)\.$/, (m, a, b, c) => `Karibu na Kencom na Koja: wastani wa mtiririko ${a}, sasa ${b}. Udumishe juu ya ${c}.`],
+  [/^(\d+:\d\d) left\.$/, (m, t) => `Zimebaki ${t}.`],
+  [/^Challenge: (.+)\.$/, (m, a) => `Changamoto: ${tr(a)}.`], [/^Challenge won: (.+)\.$/, (m, a) => `Umeshinda changamoto: ${tr(a)}.`],
+  [/^Challenge lost: (.+)\.$/, (m, a) => `Changamoto imekushinda: ${tr(a)}.`], [/^Gave up on (.+)\.$/, (m, a) => `Umeacha ${tr(a)}.`],
+  [/^(.+): done\. The city owes you one\.$/, (m, a) => `${tr(a)}: imekamilika. Jiji lina deni lako.`],
+  [/^Daily jam #(\d+)(, hard Friday)?$/, (m, n, h) => `Jam ya leo #${n}${h ? ', Ijumaa ngumu' : ''}`],
+  [/^(Hard Friday\. )?It’s (\S+)(?:, (.+?))?\. Roadworks have shut (.+), (\d+) vehicles have broken down and the crowd at (.+) keeps growing\. Keep average flow up for two minutes\.$/,
+    (m, h, t, bits, shut, n, st) => `${h ? 'Ijumaa ngumu. ' : ''}Ni ${t}${bits ? ', ' + bits.replace('it’s pouring', 'mvua inanyesha').replace('rush hour is starting', 'saa za msongamano zinaanza').replace(' and ', ' na ') : ''}. ` +
+      `Ujenzi umefunga ${shut.replace(/ between /g, ' kati ya ').replace(/ and /g, ' na ')}, magari ${n} yameharibika na umati wa ${st} unaendelea kuongezeka. Dumisha wastani wa mtiririko kwa dakika mbili.`],
+  [/^Average flow (\d+%)\. Doing nothing gets (\d+%), so beat (\d+%)\.$/, (m, a, b, c) => `Wastani wa mtiririko ${a}. Bila kufanya chochote ni ${b}, kwa hivyo shinda ${c}.`],
+  [/^(\d+) roads? built$/, (m, n) => `barabara ${n} zimejengwa`], [/^(\d+) closed$/, (m, n) => `${n} zimefungwa`], [/^(\d+) one-way$/, (m, n) => `${n} za njia moja`],
+  [/^(\d+) matatu lanes?$/, (m, n) => `laini ${n} za matatu`], [/^(\d+) footbridges?$/, (m, n) => `madaraja ${n}`], [/^(\d+) lights? retimed$/, (m, n) => `taa ${n} zimepangwa upya`],
+  [/^(\d+) tows?$/, (m, n) => `kuvuta mara ${n}`], [/^try (\d+)$/, (m, n) => `jaribio la ${n}`], [/^🔥 (\d+) days in a row$/, (m, n) => `🔥 siku ${n} mfululizo`],
+  [/^Worst junction: (.+)$/, (m, w) => `Makutano mabaya zaidi: ${w}`],
+  [/^Tao daily jam #(\d+)( \(hard Friday\))?: (\d+%) flow (✅|❌) \(doing nothing: (\d+%)\)$/, (m, n, h, f, ok, p) => `Tao, jam ya leo #${n}${h ? ' (Ijumaa ngumu)' : ''}: mtiririko ${f} ${ok} (bila kufanya chochote: ${p})`],
+  [/^(.+): (\d+%) flow against (\d+%) for doing nothing\.$/, (m, a, f, p) => `${tr(a)}: mtiririko ${f} dhidi ya ${p} bila kufanya chochote.`],
+  [/^You beat jam #(\d+)$/, (m, n) => `Umeshinda jam #${n}`], [/^Jam #(\d+) beat you$/, (m, n) => `Jam #${n} imekushinda`],
+  [/^Your best today: (\d+%) flow (.*)\. Doing nothing gets (\d+%)\.$/, (m, a, sq, b) => `Bora yako leo: mtiririko ${a} ${sq}. Bila kufanya chochote ni ${b}.`],
+  [/^Last 7 days (.*)$/, (m, s) => `Siku 7 zilizopita ${s}`], [/^🔥 (\d+) in a row$/, (m, n) => `🔥 ${n} mfululizo`], [/^best (\d+)$/, (m, n) => `bora ${n}`],
+  [/^Tow truck cleared the motorcade’s way near (.+)\.$/, (m, a) => `Gari la kuvuta limesafisha njia ya msafara karibu na ${a}.`],
+  [/^Tow truck cleared a breakdown on (.+) near (.+)\.$/, (m, r, a) => `Gari la kuvuta limeondoa gari lililoharibika kwenye ${swName(r)} karibu na ${a}.`],
+  [/^A new stretch of (.+) is open\.$/, (m, r) => `Sehemu mpya ya ${r} imefunguliwa.`],
+  [/^The lights at (.+) are back to an even split\.$/, (m, a) => `Taa za ${a} zimerudi kugawanya muda sawa.`],
+  [/^Longer green for (.+) at (.+)\.$/, (m, r, a) => `Kijani zaidi kwa ${r} pale ${a}.`],
+  [/^You only have (\d+) footbridges\. Tap one to take it down first\.$/, (m, n) => `Una madaraja ${n} tu. Gusa moja ulibomoe kwanza.`],
+  [/^A footbridge goes up over (.+)\. People cross above the traffic now\.$/, (m, r) => `Daraja la miguu limejengwa juu ya ${swName(r)}. Watu sasa wanavuka juu ya magari.`],
+  [/^The footbridge over (.+) comes down\.$/, (m, r) => `Daraja juu ya ${swName(r)} limebomolewa.`],
+  [/^(.+) has reopened\.$/, (m, r) => `${swName(r)} imefunguliwa tena.`],
+  [/^(.+) is closed\. Traffic is rerouting\.$/, (m, r) => `${swName(r)} imefungwa. Magari yanatafuta njia nyingine.`],
+  [/^(.+) is two-way again\.$/, (m, r) => `${swName(r)} imerudi kuwa ya pande mbili.`],
+  [/^(.+) is one way towards (.+)\. Both lanes go that way now, so traffic can overtake\.$/, (m, r, t) => `${swName(r)} sasa ni njia moja kuelekea ${t}. Laini zote mbili zinaenda huko, kwa hivyo magari yanaweza kupita.`],
+  [/^(.+) is for matatus only\. Cars and bodas go around\.$/, (m, r) => `${swName(r)} sasa ni ya matatu pekee. Magari na boda wanazunguka.`],
+  [/^(.+) is open to everyone again\.$/, (m, r) => `${swName(r)} imefunguliwa kwa wote tena.`],
+  [/^Careful: traffic can get into (.+) but can’t get out\.$/, (m, a) => `Tahadhari: magari yanaweza kuingia ${a} lakini hayawezi kutoka.`],
+  [/^Best: (\d+) points$/, (m, n) => `Bora: pointi ${n}`], [/^Best: (.+)$/, (m, a) => `Bora: ${a}`],
+  [/^Chasing (.+) at (\d+) km\/h$/, (m, a, k) => `Inafukuza ${a} kwa ${k} km/h`], [/^Fleeing kanjo at (\d+) km\/h$/, (m, k) => `Inatoroka kanjo kwa ${k} km/h`],
+  [/^Waiting at (.+) for more passengers \((\d+) of (\d+)\)$/, (m, a, p, c) => `Inasubiri abiria zaidi ${a} (${p} kati ya ${c})`],
+  [/^Stuck for (\d+) seconds$/, (m, n) => `Imekwama kwa sekunde ${n}`],
+  [/^Squeezing past traffic at (\d+) km\/h$/, (m, k) => `Inapenya katikati ya magari kwa ${k} km/h`],
+  [/^Racing a rival Sacco to the next stage at (\d+) km\/h$/, (m, k) => `Inashindana na Sacco pinzani hadi stage inayofuata kwa ${k} km/h`],
+  [/^Overtaking in the outside lane at (\d+) km\/h$/, (m, k) => `Inapita kwenye laini ya nje kwa ${k} km/h`],
+  [/^Heading out to (.+) at (\d+) km\/h$/, (m, a, k) => `Inaelekea ${a} kwa ${k} km/h`],
+  [/^Bringing commuters into town at (\d+) km\/h$/, (m, k) => `Inaleta abiria mjini kwa ${k} km/h`],
+  [/^Moving at (\d+) km\/h$/, (m, k) => `Inaenda kwa ${k} km/h`],
+  [/^Route (.+) to (.+), (.+)$/, (m, r, d, s) => `Route ${r} kwenda ${d}, ${s}`],
+  [/^(\d+) of (\d+)$/, (m, a, b) => `${a} kati ya ${b}`], [/^(\d+) person$/, (m, n) => `mtu ${n}`], [/^(\d+) people$/, (m, n) => `watu ${n}`],
+  [/^Wanted: (.+)$/, (m, a) => `Anatafutwa: ${tr(a)}`], [/^(.+), leaving town via (.+)$/, (m, a, r) => `${a}, ikitoka mjini kupitia ${r}`],
+  [/^Slow moving on (.+)\.$/, (m, r) => `Mwendo wa polepole kwenye ${swName(r)}.`],
+  [/^Heavy jam on (.+)\. Bodas are winning\.$/, (m, r) => `Jam kubwa kwenye ${swName(r)}. Boda zinashinda.`],
+  [/^(.+) in the CBD\.$/, (m, a) => `${tr(a)} katika CBD.`],
+  [/^(.+) is shut\. The motorcade is on its way\.$/, (m, a) => `${a} imefungwa. Msafara uko njiani.`],
+  [/^Motorcade passing on (.+)\.$/, (m, a) => `Msafara unapita kwenye ${a}.`],
+  [/^Maandamano on (.+)\. Traffic is diverting\.$/, (m, a) => `Maandamano kwenye ${a}. Magari yanabadilisha njia.`],
+  [/^Flow (\d+%)\. Scoring\. Level (\d+)\.$/, (m, f, l) => `Mtiririko ${f}. Unapata pointi. Kiwango ${l}.`],
+  [/^Flow (\d+%)\. Gridlock in (\d+) seconds…$/, (m, f, n) => `Mtiririko ${f}. Jam kamili baada ya sekunde ${n}…`],
+  [/^Flow (\d+%)\. Get it above 70% to score\.$/, (m, f) => `Mtiririko ${f}. Upandishe juu ya 70% upate pointi.`],
+  [/^At (.+): (\d+) on board(, overloaded)?\. Fare KSh (\d+)\.$/, (m, a, n, o, f) => `Uko ${a}: abiria ${n}${o ? ', umejaza kupita kiasi' : ''}. Nauli KSh ${f}.`],
+  [/^(\d+) on board, heading for (.+?)\.( Kanjo are looking for you\.)?$/, (m, n, d, k) => `Abiria ${n}, unaelekea ${swName(d)}.${k ? ' Kanjo wanakutafuta.' : ''}`],
+  [/^It’s (.+) on day (\d+)\. Here’s how it’s going\.$/, (m, t, n) => `Ni ${t} siku ya ${n}. Hivi ndivyo mambo yanavyokwenda.`],
+  [/^Fuel is now KSh (\d+) a litre\.$/, (m, f) => `Mafuta sasa ni KSh ${f} kwa lita.`],
+];
+function tr(s) {
+  if (lang === 'en' || !s) return s;
+  return swCorners(trText(s));
+}
+function trText(s) {
+  const e = SW.get(s);
+  if (e !== undefined) return e;
+  for (const [re, f] of SW_P) { const m = s.match(re); if (m) return f(...m); }
+  // lists joined with " · " (share cards, the daily streak) translate part by part
+  if (s.includes(' · ')) return s.split(' · ').map(trText).join(' · ');
+  return s;
+}
+// a corner is named after both its streets: "Moi Avenue at Tom Mboya Street" is "Moi Avenue na Tom Mboya Street"
+const swCorners = s => s.replace(/(Street|Avenue|Road|Way|Highway) at /g, '$1 na ');
+// text in the page's HTML, remembered in English so the language can switch back and forth
+const staticText = [];
+function collectStatic() {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.parentNode.closest('script,style') || !n.nodeValue.trim()) continue;
+    staticText.push([n, n.nodeValue]);
+  }
+  for (const el of document.querySelectorAll('[aria-label]')) staticText.push([el, el.getAttribute('aria-label'), true]);
+}
+function translateStatic() {
+  for (const [n, en, attr] of staticText) {
+    const t = en.trim(), out = en.replace(t, tr(t));
+    if (attr) n.setAttribute('aria-label', out); else if (n.nodeValue !== out) n.nodeValue = out;
+  }
+}
+function setLang(l) {
+  lang = l;
+  try { localStorage.setItem('tao-lang', l); } catch (e) { /* storage unavailable */ }
+  document.documentElement.lang = l;
+  translateStatic();
+  $('langBtn').textContent = l === 'sw' ? 'English' : 'Kiswahili';
+  staticDirty = true; logDirty = true; lastFollowHTML = '';
+  fillScenPick(); syncOutputs(); syncButtons(); updateUI();
+}
+
 // ---------- sound (synthesised, off until the player turns it on) ----------
 const audio = { on: false, ctx: null, master: null, rain: null, hum: null, buzz: null, lastSiren: 0, lastYelp: 0 };
 function audioInit() {
@@ -3142,11 +3461,11 @@ function soundFrame(dt) {
 const $ = id => document.getElementById(id);
 function syncOutputs() {
   $('oMatatu').textContent = sl.matatu; $('oBoda').textContent = sl.boda; $('oCar').textContent = sl.car;
-  $('oPed').textContent = sl.ped; $('oKanjo').textContent = sl.kanjo; $('oJay').textContent = JAY_LABELS[sl.jay];
+  $('oPed').textContent = sl.ped; $('oKanjo').textContent = sl.kanjo; $('oJay').textContent = tr(JAY_LABELS[sl.jay]);
   $('oFuel').textContent = sl.fuel;
 }
 function syncButtons() {
-  $('playBtn').textContent = paused ? 'Play' : 'Pause';
+  $('playBtn').textContent = tr(paused ? 'Play' : 'Pause');
   $('playBtn').setAttribute('aria-pressed', String(paused));
   document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === speed)));
   document.querySelectorAll('[data-tool]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.tool === tool)); b.disabled = !toolOk(b.dataset.tool); });
@@ -3167,25 +3486,25 @@ function syncButtons() {
   $('evVip').setAttribute('aria-pressed', String(!!vip.phase));
   $('evMarch').setAttribute('aria-pressed', String(march.on));
   $('evSurprise').setAttribute('aria-pressed', String(ev.surprise));
-  $('scenBtn').textContent = inScen ? 'Give up' : 'Start challenge';
+  $('scenBtn').textContent = tr(inScen ? 'Give up' : 'Start challenge');
   $('scenBtn').className = inScen ? '' : 'primary';
   $('scenHud').hidden = !inScen;
-  if (inScen) $('scenName').textContent = scen.def.name;
+  if (inScen) $('scenName').textContent = tr(scen.def.name);
   $('evKanjo').setAttribute('aria-pressed', String(ev.kanjo));
   $('timePause').setAttribute('aria-pressed', String(timePaused));
   $('fareWar').setAttribute('aria-pressed', String(fareWarT > 0));
-  $('fareWar').textContent = fareWarT > 0 ? 'Fare war on' : 'Start a fare war';
-  $('soundBtn').textContent = audio.on ? 'Sound on' : 'Sound off';
+  $('fareWar').textContent = tr(fareWarT > 0 ? 'Fare war on' : 'Start a fare war');
+  $('soundBtn').textContent = tr(audio.on ? 'Sound on' : 'Sound off');
   $('soundBtn').setAttribute('aria-pressed', String(audio.on));
-  $('copBtn').textContent = cop.on ? 'End shift' : 'Start a shift';
+  $('copBtn').textContent = tr(cop.on ? 'End shift' : 'Start a shift');
   $('copBtn').setAttribute('aria-pressed', String(cop.on));
   $('copHud').hidden = !cop.on;
   $('driveHud').hidden = !drive.on;
-  $('driveBtn').textContent = drive.on ? 'End shift' : 'Start driving';
+  $('driveBtn').textContent = tr(drive.on ? 'End shift' : 'Start driving');
   $('driveBtn').setAttribute('aria-pressed', String(drive.on));
   $('dhReds').setAttribute('aria-pressed', String(drive.reckless));
-  $('driveBest').textContent = drive.best > 0 ? `Best: ${fmtMoney(drive.best)}` : '';
-  $('copBest').textContent = cop.best ? `Best: ${cop.best} points` : '';
+  $('driveBest').textContent = tr(drive.best > 0 ? `Best: ${fmtMoney(drive.best)}` : '');
+  $('copBest').textContent = tr(cop.best ? `Best: ${cop.best} points` : '');
   syncDaily();
   updateHint();
 }
@@ -3210,6 +3529,7 @@ function updateHint() {
     bridge: 'Tap a road to put a footbridge over it, so people cross above the traffic instead of through it. Tap it again to take it down.',
     lights: 'Tap a junction with lights: a longer green east–west, then north–south, then back to even.',
   }[tool];
+  t = tr(t);
   if ($('hint').textContent !== t) $('hint').textContent = t;
 }
 function kmh(v) { return Math.round(v.v * KMH); }
@@ -3235,19 +3555,20 @@ function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<'
 let lastFollowHTML = '';
 function updateFollow() {
   let html;
-  if (!selected) html = '<p class="muted">Tap any vehicle on the map to follow it.</p>';
-  else if (selected.dead) html = `<p class="name">${esc(titleOf(selected))}</p><p class="doing">${esc(selGoneMsg || 'It left the city.')}</p>`;
+  if (!selected) html = `<p class="muted">${esc(tr('Tap any vehicle on the map to follow it.'))}</p>`;
+  else if (selected.dead) html = `<p class="name">${esc(tr(titleOf(selected)))}</p><p class="doing">${esc(tr(selGoneMsg || 'It left the city.'))}</p>`;
   else {
     const v = selected;
     const kind = v.type === 'matatu' ? `Route ${v.route.no} to ${v.route.to}, ${v.sacco.name}` : v.type === 'boda' ? 'Boda boda' : v.type === 'car' ? 'Private car' : 'County kanjo patrol';
     const board = v.type === 'matatu' ? `${v.pax} of ${v.cap}` : v.type === 'boda' ? (v.pax ? 'Rider plus one' : 'Just the rider') : v.type === 'car' ? `${v.pax} ${v.pax === 1 ? 'person' : 'people'}` : 'Two askaris';
     let extra = '';
     if (v.type === 'matatu') {
-      extra += `<dt>Music</dt><dd>${esc(cap1(v.music))}, ${v.loud ? 'shaking the windows' : 'turned down low'}</dd>`;
-      if (v.wanted) extra += `<dt>Kanjo</dt><dd>Wanted: ${esc(v.offence)}</dd>`;
+      extra += `<dt>${tr('Music')}</dt><dd>${esc(cap1(v.music))}, ${tr(v.loud ? 'shaking the windows' : 'turned down low')}</dd>`;
+      if (v.wanted) extra += `<dt>${tr('Kanjo')}</dt><dd>${esc(tr(`Wanted: ${v.offence}`))}</dd>`;
     }
-    html = `<p class="name">${esc(titleOf(v))}</p><p class="muted">${esc(kind)}</p><p class="doing">${esc(vehicleDoing(v))}</p>
-      <dl><dt>Road</dt><dd>${esc(cap1(v.lane.road.name))}</dd><dt>Heading to</dt><dd>${esc(leavingTown(v) ? `${v.route.to}, leaving town via ${exitRoad(v.dest)}` : nodeName(v.dest))}</dd><dt>On board</dt><dd>${esc(board)}</dd>${extra}</dl>`;
+    const road = v.lane.road.name === 'the new bypass' ? tr('The new bypass') : cap1(v.lane.road.name);
+    html = `<p class="name">${esc(tr(titleOf(v)))}</p><p class="muted">${esc(tr(kind))}</p><p class="doing">${esc(tr(vehicleDoing(v)))}</p>
+      <dl><dt>${tr('Road')}</dt><dd>${esc(road)}</dd><dt>${tr('Heading to')}</dt><dd>${esc(tr(leavingTown(v) ? `${v.route.to}, leaving town via ${exitRoad(v.dest)}` : nodeName(v.dest)))}</dd><dt>${tr('On board')}</dt><dd>${esc(tr(board))}</dd>${extra}</dl>`;
   }
   if (html !== lastFollowHTML) { $('followBody').innerHTML = html; lastFollowHTML = html; }
 }
@@ -3283,6 +3604,7 @@ function updateUI() {
   else if (flow > .45) head = `Slow moving on ${road}.`;
   else if (flow > .25) head = `Heavy jam on ${road}. Bodas are winning.`;
   else head = 'Total gridlock. Only the bodas are moving.';
+  head = tr(head);
   if ($('headline').textContent !== head) $('headline').textContent = head;
   const sub = [];
   if (ev.rain) sub.push('Rain has pushed fares up and half the bodas have taken shelter.');
@@ -3294,12 +3616,12 @@ function updateUI() {
   if (fareWarT > 0) sub.push('Fare war: the Saccos are undercutting each other.');
   if (!sub.length && lateNight(clockMin)) sub.push('It’s late. The streets are quieter and fares are up.');
   if (!sub.length) sub.push(`${phaseName(clockMin)} in the CBD.`);
-  const st = sub.join(' ');
+  const st = sub.map(tr).join(' ');
   if ($('subline').textContent !== st) $('subline').textContent = st;
   // clock
   const ck = fmtClock(clockMin), ph = phaseName(clockMin);
-  $('clockBig').textContent = ck; $('clockPhase').textContent = ph;
-  $('clockChip').textContent = `${ck} · ${ph}${timePaused ? ' · paused' : ''}`;
+  $('clockBig').textContent = ck; $('clockPhase').textContent = tr(ph);
+  $('clockChip').textContent = `${ck} · ${tr(ph)}${timePaused ? tr(' · paused') : ''}`;
   // banner over the map while a motorcade or march is on
   let ban = '', cls = 'banner';
   if (vip.phase === 'warn') ban = `VIP motorcade approaching ${vip.name} in ${Math.ceil(vip.t / SEC)}s. Clear the corridor!`;
@@ -3307,6 +3629,7 @@ function updateUI() {
   else if (vip.phase === 'run') ban = vip.blocker ? `The motorcade is stuck behind a breakdown near ${placeNear(vip.blocker.lane.to)}. Tap it to tow it!` : `Motorcade passing on ${vip.name}.`;
   else if (march.on) { ban = `Maandamano on ${march.name}. Traffic is diverting.`; cls = 'banner march'; }
   const bn = $('banner');
+  ban = tr(ban);
   bn.hidden = !ban;
   if (bn.textContent !== ban) bn.textContent = ban;
   if (bn.className !== cls) bn.className = cls;
@@ -3326,7 +3649,7 @@ function updateUI() {
     $('hudTime').textContent = fmtDur(cop.t / SEC);
     $('hudBest').textContent = cop.best;
     const danger = cop.low / (15 * SEC);
-    $('hudMsg').textContent = flow >= .7 ? `Flow ${Math.round(flow * 100)}%. Scoring. Level ${cop.level + 1}.` : danger > .05 ? `Flow ${Math.round(flow * 100)}%. Gridlock in ${Math.max(0, Math.ceil(15 - cop.low / SEC))} seconds…` : `Flow ${Math.round(flow * 100)}%. Get it above 70% to score.`;
+    $('hudMsg').textContent = tr(flow >= .7 ? `Flow ${Math.round(flow * 100)}%. Scoring. Level ${cop.level + 1}.` : danger > .05 ? `Flow ${Math.round(flow * 100)}%. Gridlock in ${Math.max(0, Math.ceil(15 - cop.low / SEC))} seconds…` : `Flow ${Math.round(flow * 100)}%. Get it above 70% to score.`);
     const m = $('hudMeter');
     m.style.width = `${Math.round(flow * 100)}%`;
     m.style.background = flow >= .7 ? 'var(--good)' : flow >= .4 ? 'var(--warn)' : 'var(--danger)';
@@ -3336,14 +3659,14 @@ function updateUI() {
     $('dhMoney').textContent = fmtMoney(driveNet());
     $('dhTime').textContent = fmtDur(Math.max(0, DRIVE_LIMIT - drive.t) / SEC);
     const next = nodeName(v.dest);
-    $('dhMsg').textContent = v.pulled > 0 ? 'Pulled over by kanjo.'
+    $('dhMsg').textContent = tr(v.pulled > 0 ? 'Pulled over by kanjo.'
       : v.dwell > 0 ? `At ${v.stageName}: ${v.pax} on board${v.pax > 14 ? ', overloaded' : ''}. Fare KSh ${v.sacco.fare}.`
-      : `${v.pax} on board, heading for ${leavingTown(v) ? `${v.route.to} via ${exitRoad(v.dest)}` : next}.${v.wanted ? ' Kanjo are looking for you.' : ''}`;
+      : `${v.pax} on board, heading for ${leavingTown(v) ? `${v.route.to} via ${exitRoad(v.dest)}` : next}.${v.wanted ? ' Kanjo are looking for you.' : ''}`);
     $('dhGo').disabled = !(v.dwell > 0) || drive.go;
   }
   if (scen.def && !scen.over) {
     const s = scen.def.status();
-    $('scenProgress').textContent = `${s.text} ${fmtDur(Math.max(0, scen.def.limit - scen.t / SEC))} left.`;
+    $('scenProgress').textContent = `${tr(s.text)} ${tr(`${fmtDur(Math.max(0, scen.def.limit - scen.t / SEC))} left.`)}`;
     const m = $('scenMeter'), f = clamp(s.meter, 0, 1);
     m.style.width = `${Math.round(f * 100)}%`;
     m.style.background = f >= 1 ? 'var(--good)' : f >= .6 ? 'var(--warn)' : 'var(--danger)';
@@ -3351,8 +3674,8 @@ function updateUI() {
   if (logDirty) {
     logDirty = false;
     $('logList').innerHTML = incidents.length
-      ? incidents.map(i => `<li><time>${esc(i.time)}</time><span data-k="${esc(i.kind)}">${esc(i.text)}</span></li>`).join('')
-      : '<li class="muted">Nothing yet. Give it a minute.</li>';
+      ? incidents.map(i => `<li><time>${esc(i.time)}</time><span data-k="${esc(i.kind)}">${esc(tr(i.text))}</span></li>`).join('')
+      : `<li class="muted">${esc(tr('Nothing yet. Give it a minute.'))}</li>`;
   }
   updateFollow();
   updateHint();
@@ -3366,12 +3689,12 @@ function wire() {
   $('dailyBtn').onclick = () => {
     if (scen.def) { log(`Gave up on ${scen.def.name}.`); exitScenario(); return; }
     // working out par takes a moment, so let the button say so first
-    $('dailyBtn').textContent = 'Setting up…'; $('dailyBtn').disabled = true;
+    $('dailyBtn').textContent = tr('Setting up…'); $('dailyBtn').disabled = true;
     setTimeout(() => { $('dailyBtn').disabled = false; startDaily(); }, 30);
   };
   $('dailyShare').onclick = () => { const n = dailyNumber(), t = dailyLog.days[n]; if (t && t.best) copyText(shareText(n, t.best, t.tries)); };
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
-  $('scenPick').onchange = () => { $('scenBrief').textContent = SCENARIOS[+$('scenPick').value].brief; };
+  $('scenPick').onchange = () => { $('scenBrief').textContent = tr(SCENARIOS[+$('scenPick').value].brief); };
   $('scenBtn').onclick = () => {
     if (scen.def) { log(`Gave up on ${scen.def.name}.`); exitScenario(); }
     else startScenario(SCENARIOS[+$('scenPick').value]);
@@ -3423,6 +3746,7 @@ function wire() {
   $('soundBtn').onclick = () => { audio.on = !audio.on; if (audio.on) audioInit(); syncButtons(); };
   for (const [id, key] of Object.entries(sliders)) $(id).oninput = e => { sl[key] = +e.target.value; syncOutputs(); };
   $('copBtn').onclick = () => { if (cop.on) exitCop(); else startCop(); };
+  $('langBtn').onclick = () => setLang(lang === 'sw' ? 'en' : 'sw');
   $('driveBtn').onclick = () => { if (drive.on) endDrive(); else startDrive(); };
   $('dhGo').onclick = () => { drive.go = true; $('dhGo').disabled = true; };
   $('dhReds').onclick = () => { drive.reckless = !drive.reckless; if (drive.on) drive.v.runRed = drive.reckless; syncButtons(); };
@@ -3502,6 +3826,7 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 function boot() {
+  collectStatic();
   cv = $('map'); ctx = cv.getContext('2d');
   staticCv = document.createElement('canvas'); sctx = staticCv.getContext('2d');
   winCv = document.createElement('canvas'); wctx = winCv.getContext('2d');
@@ -3513,6 +3838,7 @@ function boot() {
   newDay();
   for (let i = 0; i < 200; i++) tick();
   wire(); setupInstall(); fillScenPick(); showTab('play'); syncOutputs(); syncFareUI(); syncButtons(); resize(); updateUI();
+  if (lang === 'sw') setLang('sw');
   if (/[?&]selftest\b/.test(location.search)) selfTest();
   else if (/[?&]jam\b/.test(location.search)) {
     // a shared daily result links straight into today's jam

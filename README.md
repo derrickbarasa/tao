@@ -118,6 +118,8 @@ Your city is saved in the page URL: roads you build, close or make one way, mata
 
 All the code is in `index.html`. A guide at the top of the script explains how the sections fit together and lists the numbers worth tweaking.
 
+Text is written in English in the code. The Kiswahili lives in one table in the language section: exact strings in `SW` and patterns for messages with names and numbers in `SW_P`. A message with no translation shows in English, so nothing breaks, but add a line there when you add one.
+
 After changing a challenge, open `index.html?selftest`. It plays every challenge with no input and prints the results to the browser console. None of them should be won by waiting. A challenge with a `fix()` (a known way to win) is played again with it, and that run should win.
 
 ## Notes
@@ -125,4 +127,5 @@ After changing a challenge, open `index.html?selftest`. It plays every challenge
 - On phones the side panel is split into tabs: Play, Tools, Watch and City.
 - Tao is installable. Where the browser supports it, an **Install** button appears next to Sound, and on iPhone you can use Share → Add to Home Screen. After the first visit it works offline. A new version shows up on the visit after it's published. Change `VERSION` in `sw.js` when you add files the page needs.
 - Light and dark mode follow your system setting. Dark mode is the city at night.
+- **Kiswahili:** the button next to Sound switches the whole game into Kiswahili, including alerts, challenges, popups and the result cards you copy. Street, stage, Sacco and matatu names stay as they are. Your choice is remembered, and `?lang=sw` opens the game in Kiswahili.
 - Street names, stages and parks are real places in Nairobi, but the layout is simplified to a 7 × 5 grid. Sacco names and matatu crews are made up.
