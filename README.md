@@ -29,8 +29,12 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 | Close road | Tap a road to close or reopen it. |
 | One way | Tap a road to make it one way, tap again to flip it, and once more to make it two-way. |
 | Matatu lane | Tap a road to keep it for matatus (and kanjo), or tap again to open it to everyone. |
+| Footbridge | Tap a road to put a footbridge over it, or tap again to take it down. |
+| Light timing | Tap a junction with lights to give east–west a longer green, then north–south, then back to even. |
 
 On a **one-way road** both lanes go the same way. Drivers pull out to overtake slow traffic, breakdowns and matatus loading at a stage, while matatus heading for the stage keep to the kerb. You lose a direction, though, so traffic that used to go the other way has to go around. **Matatu lanes** are painted red, like Nairobi's bus lanes. Matatus get a clear run, and cars and bodas go around. Paint too many and the cars you push out end up jamming the junctions the matatus need. If a change leaves a junction that traffic can get into but not out of, you'll get a warning.
+
+People on a road with a **footbridge** walk to the middle and cross above the traffic, so nobody stops for them there. Bridges help most where the crowds cross: near busy stages, and anywhere when jaywalking is high. **Light timing** gives one direction 70% of the cycle instead of half. A purple bar on the junction shows which way is favoured. Give the long green to the wrong street and the queue on the other one grows fast.
 
 **Keyboard:** focus the map, move the cursor with the arrow keys and press Enter or Space to tap. Escape closes popups.
 
@@ -90,7 +94,9 @@ Short puzzles with a goal and a time limit. Traffic, weather, fares and the cloc
 - **Clear Kencom by 8am:** unblock the roads into an overflowing stage before the morning rush peaks.
 - **Roadworks at Railways:** every road into Railways is shut, and the route 111 crowd for Ngong keeps growing. Build your own way in.
 - **Tow trucks on strike:** breakdowns line both sides of Moi Avenue and Kenyatta Avenue, and all you have is One way. Pick the directions that let traffic overtake them.
-- **Matatus first:** a rush hour full of private cars, and all you have is Matatu lane. Get 820 people on board in two minutes.
+- **Matatus first:** a rush hour full of private cars, and all you have is Matatu lane. Get 790 people on board in two minutes.
+- **After the rally:** a crowd walks from Uhuru Park to Kencom, crossing everywhere. Place three footbridges to keep the roads around Kencom and Koja moving.
+- **Lights the wrong way:** Kenyatta Avenue is the only way across town, and City Hall has given the long green to the side streets. Find the lights and fix them.
 
 Every attempt starts from the same city on the standard grid with default settings, so the result depends on what you do, not luck. Roads you've built, closed, made one way or turned into matatu lanes are set aside during a challenge and come back afterwards, along with your sliders, events and clock. Anything you change during a challenge is cleared away. Completed challenges are marked in your browser.
 
@@ -100,7 +106,7 @@ At midnight you get a report on the day: passengers carried, the busiest stage a
 
 ## Share a city
 
-Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
+Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, footbridges, light timing, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
 
 ## Changing things
 

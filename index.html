@@ -223,6 +223,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-tool="close" aria-pressed="false">Close road</button>
           <button data-tool="oneway" aria-pressed="false">One way</button>
           <button data-tool="bus" aria-pressed="false">Matatu lane</button>
+          <button data-tool="bridge" aria-pressed="false">Footbridge</button>
+          <button data-tool="lights" aria-pressed="false">Light timing</button>
         </div>
         <div class="mini"><button id="shareBtn">Copy link to this city</button></div>
         <p class="muted" style="margin-top:6px">The link remembers your roads, traffic, fuel price, events and the time of day.</p>
@@ -344,7 +346,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   city graph     Junctions (nodes), roads and directed lanes. Traffic keeps left. A lane is a straight segment
                  between junction pads; vehicles ride on it by distance `s`. Uhuru Highway roads get two lanes
                  each way and a speed bonus. A road can be one way (rd.ow, the junction traffic heads to) or a
-                 matatu lane (rd.bus). Stages keep one queue per route; `waiting` is their total.
+                 matatu lane (rd.bus) or have a footbridge (rd.bridge); a junction's lights can favour one
+                 direction (n.lt, see SPLIT). Stages keep one queue per route; `waiting` is their total.
                  saveLayout()/loadLayout() keep the player's city in the URL hash. PLACE names the closest stage
                  or landmark to each junction for the traffic alerts.
   state          Everything that changes: tick count T, vehicles, pedestrians, events (ev), slider values (sl),
@@ -367,7 +370,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   cop game       "You are the traffic cop" mode.
   popup, day     The shared modal and the end-of-day report.
   challenges     SCENARIOS: each has a seed (so every attempt starts from the same city), setup(),
-                 status(), check() and result(), and optionally tools (the only ones the player gets) and fix()
+                 status(), check() and result(), and optionally tools (the only ones the player gets), bridges
+                 (how many footbridges they may put up), and fix()
                  (a known way to win, which ?selftest also plays). setCity() builds the clean starting city. The player's settings
                  and roads are saved on the way in and restored on the way out (the cop shift does the same).
                  Open the page with ?selftest to play every challenge with no input; the console shows the results.
@@ -459,7 +463,7 @@ const nodes = [];
 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
   nodes.push({ id: r * COLS + c, c, r, x: X0 + c * GX, y: Y0 + r * GY, roads: [], inL: [], outL: [], signal: false,
     offset: (R() * CYCLE) | 0, manual: 'H', switchT: -9999, lastGo: -9999, lastGoLane: -1, streak: 0, stage: null,
-    landmark: null, flood: 0, vipHold: false, pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
+    landmark: null, flood: 0, vipHold: false, lt: 0, pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
 const nid = (c, r) => r * COLS + c;
 const roads = [], lanes = [], roadMap = new Map();
 const rkey = (a, b) => a < b ? a * 100 + b : b * 100 + a;
@@ -472,7 +476,7 @@ function addRoad(a, b) {
   const name = diag ? 'the new bypass' : A.r === B.r ? H_NAMES[A.r] : V_NAMES[A.c];
   // Uhuru Highway is a dual carriageway: two lanes each way
   const wide = !diag && A.c === 0 && B.c === 0;
-  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, ow: -1, bus: false, lanes: [] };
+  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, ow: -1, bus: false, bridge: false, lanes: [] };
   roads.push(rd); roadMap.set(k, rd); A.roads.push(rd); B.roads.push(rd);
   if (wide) rd.lanes.push(makeLane(rd, a, b, RH * 1.5), makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH * 1.5), makeLane(rd, b, a, RH / 2));
   else rd.lanes.push(makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH / 2));
@@ -504,8 +508,9 @@ const ORIGINAL = new Set(roadMap.keys());
 // b built roads, c closed roads, p population (matatus.bodas.cars.pedestrians.kanjo.jaywalking), f fuel,
 // s a fare fixed by hand (sacco.fare), e events (r rain, o power cut, n no kanjo, h rush hour, w fare war,
 // q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link"),
-// o one-way roads (written the way traffic goes), m matatu lanes
-// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&p=40.40.45.160.3.4&e=r&t=1050
+// o one-way roads (written the way traffic goes), m matatu lanes, x footbridges, l light timing (junction.1 for a
+// longer east–west green, junction.2 for north–south)
+// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&x=22-23&l=9.2&p=40.40.45.160.3.4&e=r&t=1050
 const DEFAULT_SL = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
 const POP_KEYS = ['matatu', 'boda', 'car', 'ped', 'kanjo', 'jay'];
 function saveLayout(withClock) {
@@ -515,6 +520,8 @@ function saveLayout(withClock) {
   const c = roads.filter(r => !r.hidden && !r.open && !r.locked).map(pair);
   const o = roads.filter(r => !r.hidden && r.ow >= 0).map(r => `${r.ow === r.a ? r.b : r.a}-${r.ow}`);
   const m = roads.filter(r => !r.hidden && r.bus).map(pair);
+  const x = roads.filter(r => !r.hidden && r.bridge).map(pair);
+  const l = nodes.filter(n => n.lt).map(n => `${n.id}.${n.lt}`);
   // during a shift or a challenge, the player's own settings are the ones put aside
   const s = savedCity || settingsNow();
   const parts = [];
@@ -522,6 +529,8 @@ function saveLayout(withClock) {
   if (c.length) parts.push('c=' + c.join(','));
   if (o.length) parts.push('o=' + o.join(','));
   if (m.length) parts.push('m=' + m.join(','));
+  if (x.length) parts.push('x=' + x.join(','));
+  if (l.length) parts.push('l=' + l.join(','));
   if (POP_KEYS.some(k => s.sl[k] !== DEFAULT_SL[k])) parts.push('p=' + POP_KEYS.map(k => s.sl[k]).join('.'));
   if (s.sl.fuel !== DEFAULT_SL.fuel) parts.push('f=' + s.sl.fuel);
   if (s.manualSacco >= 0) parts.push(`s=${s.manualSacco}.${s.manualFare}`);
@@ -536,7 +545,7 @@ function loadLayout() {
   for (const part of hash.split('&')) {
     const [k, v] = part.split('=');
     if (!v) continue;
-    if (['b', 'c', 'o', 'm'].includes(k)) {
+    if (['b', 'c', 'o', 'm', 'x'].includes(k)) {
       for (const p of v.split(',')) {
         const [a, b] = p.split('-').map(Number);
         if (!(a >= 0 && a < N && b >= 0 && b < N) || a === b) continue;
@@ -545,7 +554,13 @@ function loadLayout() {
         if (!rd) continue;
         if (k === 'c') rd.open = false;
         else if (k === 'o') { if (!rd.wide) rd.ow = b; }
-        else rd.bus = true;
+        else if (k === 'm') rd.bus = true;
+        else rd.bridge = true;
+      }
+    } else if (k === 'l') {
+      for (const p of v.split(',')) {
+        const [id, t] = p.split('.').map(Number);
+        if (id >= 0 && id < N && (t === 1 || t === 2)) nodes[id].lt = t;
       }
     } else if (k === 'p') {
       v.split('.').forEach((x, i) => { if (POP_KEYS[i] && x !== '' && isFinite(x)) setSlider(POP_KEYS[i], +x); });
@@ -934,10 +949,13 @@ function markWanted(v, reason) {
   if (v.type !== 'matatu' || v.pulled > 0) return;
   v.wanted = 1500; v.offence = reason;
 }
+// light timing: where east–west green ends in the cycle, for an even split, a longer east–west green (nd.lt 1)
+// and a longer north–south green (nd.lt 2); both directions get 20 ticks of all-red after their green
+const SPLIT = [190, 280, 100];
 function isGreen(nd, g) {
   if (cop.on) return nd.manual === g && T - nd.switchT > 35;
-  const ph = (T + nd.offset) % CYCLE;
-  return g === 'H' ? ph < 190 : ph >= 210 && ph < 400;
+  const ph = (T + nd.offset) % CYCLE, h = SPLIT[nd.lt];
+  return g === 'H' ? ph < h : ph >= h + 20 && ph < 400;
 }
 const follow = g => g <= MINGAP ? 0 : (g - MINGAP) * .14;
 const stopAt = d => d <= 0 ? 0 : d * .14;
@@ -1187,10 +1205,12 @@ function makePed(at) {
   choosePedDest(p); nextPedSeg(p);
   return p;
 }
+// a challenge can send a crowd to one stage (crowdTo, a junction id)
+let crowdTo = -1;
 function choosePedDest(p) {
-  p.stage = R() < (ev.rain ? .8 : .45);
+  p.stage = R() < (crowdTo >= 0 ? .9 : ev.rain ? .8 : .45);
   for (let i = 0; i < 10; i++) {
-    p.dest = p.stage ? pick(STAGE_IDS) : (R() * N) | 0;
+    p.dest = p.stage ? (crowdTo >= 0 && R() < .85 ? crowdTo : pick(STAGE_IDS)) : (R() * N) | 0;
     if (p.dest !== p.a && pedNext[p.a * N + p.dest] >= 0) return;
   }
 }
@@ -1200,6 +1220,7 @@ function nextPedSeg(p) {
   const A = nodes[p.a], B = nodes[n];
   p.b = n; p.len = Math.hypot(B.x - A.x, B.y - A.y); p.t = 0; p.rd = roadMap.get(rkey(p.a, n));
   p.jw = R() < JAY_P[sl.jay] ? rnd(.3, .7) * p.len : -1;
+  if (p.jw > 0 && p.rd.bridge) p.jw = p.len / 2; // they walk to the footbridge instead
   p.wait = 0;
 }
 function pedLanePos(p, ln) { return ln.from === p.a ? p.t - ln.pad : p.len - p.t - ln.pad; }
@@ -1211,6 +1232,7 @@ function stepPed(p) {
     return;
   }
   if (p.jw > 0 && p.t >= p.jw) {
+    if (p.rd.bridge) { p.jw = -1; p.cross = 0; return; }
     let clear = true;
     if (p.rd.open) for (const ln of p.rd.lanes) {
       const pos = pedLanePos(p, ln);
@@ -1235,7 +1257,7 @@ function pedObstacles() {
   for (const ln of lanes) ln.peds.length = 0;
   let n = 0;
   for (const p of peds) {
-    if (p.cross < 0 || p.dead) continue;
+    if (p.cross < 0 || p.dead || p.rd.bridge) continue;
     n++;
     const off = Math.abs(p.side * (p.rd.rh + 3) * (1 - 2 * p.cross));
     if (off > p.rd.rh + 2 || !p.rd.open) continue;
@@ -1814,13 +1836,22 @@ function closeRoadBetween(c1, r1, c2, r2, locked) {
 }
 // one way from (c1, r1) to (c2, r2)
 function oneWay(c1, r1, c2, r2) { const rd = roadBetween(c1, r1, c2, r2); if (rd) rd.ow = nid(c2, r2); }
+// traffic flow (as in computeFlow) on the roads touching some junctions
+function flowNear(ids) {
+  let sv = 0, sm = 0;
+  for (const v of vehicles) {
+    if (v.dead || v.broken || v.pulled || v.busy || v.dwell || !(ids.includes(v.lane.from) || ids.includes(v.lane.to))) continue;
+    sv += v.v; sm += v.vmax * wF * v.lane.speed;
+  }
+  return sm > 0 ? Math.min(1, sv / sm / .72) : 1;
+}
 // every attempt starts from the same fresh city, so the result depends on the player, not on luck
 function setCity(levels, clock) {
   endSurprises();
-  ev.power = false; ev.rain = false; ev.rushT = 0; ev.kanjo = true; fareWarT = 0;
+  ev.power = false; ev.rain = false; ev.rushT = 0; ev.kanjo = true; fareWarT = 0; crowdTo = -1;
   manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true;
   // challenges are played on the standard grid: the player's own roads are hidden until they leave
-  for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; rd.locked = false; rd.ow = -1; rd.bus = false; }
+  for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; rd.locked = false; rd.ow = -1; rd.bus = false; rd.bridge = false; }
   if (selected && !selected.dead) selGoneMsg = 'It left the city.';
   for (const v of vehicles) v.dead = true;
   for (const ln of lanes) { ln.veh.length = 0; ln.peds.length = 0; }
@@ -1828,7 +1859,7 @@ function setCity(levels, clock) {
   for (const k in counts) counts[k] = 0;
   T = 0; vid = 0;
   for (const s of SACCOS) Object.assign(s, { fare: 60, markup: 0, boarded: 0, offered: 0 });
-  for (const n of nodes) { n.offset = (R() * CYCLE) | 0; n.lastGo = -9999; n.lastGoLane = -1; n.streak = 0; n.claimT = -1; }
+  for (const n of nodes) { n.offset = (R() * CYCLE) | 0; n.lt = 0; n.lastGo = -9999; n.lastGoLane = -1; n.streak = 0; n.claimT = -1; }
   for (const st of stages) for (const k in st.q) st.q[k] = 20 / st.routes.length;
   fairFare = 60;
   // everything the challenge doesn't set goes back to the defaults, whatever the player had
@@ -1928,8 +1959,8 @@ const SCENARIOS = [
     status() { return { text: `Average flow ${pct(this.avg())}, now ${pct(flow)}. Keep it above ${pct(this.goal)}.`, meter: this.avg() / this.goal }; },
     check(end) { return end ? (this.avg() >= this.goal ? 'win' : 'lose') : null; },
     result() { return [['Average flow', pct(this.avg())]]; } },
-  { id: 'brt', name: 'Matatus first', limit: 120, warm: 300, seed: 31, tools: ['bus'], goal: 820,
-    brief: 'It’s 7:30am. The CBD is full of private cars, and the matatus are stuck behind them while the queues at every stage grow. Get 820 people on board in two minutes. All you have today is Matatu lane: cars and bodas have to go around.',
+  { id: 'brt', name: 'Matatus first', limit: 120, warm: 300, seed: 31, tools: ['bus'], goal: 790,
+    brief: 'It’s 7:30am. The CBD is full of private cars, and the matatus are stuck behind them while the queues at every stage grow. Get 790 people on board in two minutes. All you have today is Matatu lane: cars and bodas have to go around.',
     setup() {
       setCity({ car: 120, matatu: 30, boda: 40 }, 450);
       for (const st of stages) for (const k in st.q) st.q[k] = 40 / st.routes.length;
@@ -1942,6 +1973,38 @@ const SCENARIOS = [
     status() { const b = this.boarded(); return { text: `${b} of ${this.goal} on board.`, meter: b / this.goal }; },
     check() { return this.boarded() >= this.goal ? 'win' : null; },
     result() { return [['On board', String(this.boarded())]]; } },
+  { id: 'bridges', name: 'After the rally', limit: 120, warm: 300, seed: 9, tools: ['bridge'], bridges: 3, goal: .5,
+    brief: 'A rally at Uhuru Park has just ended, and thousands are walking to Kencom for a matatu home, crossing wherever they like. Traffic around Kencom and Koja stops for every one of them. You have three footbridges. Keep average flow on the roads around Kencom and Koja above 50% for two minutes.',
+    setup() {
+      setCity({ car: 60, matatu: 30, boda: 40, ped: 400, jay: 4 }, 960);
+      crowdTo = stages[0].node;
+      for (const p of peds) { choosePedDest(p); nextPedSeg(p); }
+      scen.d.sum = 0; scen.d.n = 0;
+    },
+    // where the crowd crosses most: Kenyatta Avenue either side of Koja, and Moi Avenue south of Kencom
+    fix() { for (const [a, b] of [[9, 10], [10, 11], [9, 16]]) roadMap.get(rkey(a, b)).bridge = true; },
+    here() { return flowNear([nid(2, 1), nid(3, 1)]); },
+    tick() { if (scen.t % 30 === 0) { scen.d.sum += this.here(); scen.d.n++; } },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : this.here(); },
+    status() { return { text: `Around Kencom and Koja: average flow ${pct(this.avg())}, now ${pct(this.here())}. Keep it above ${pct(this.goal)}.`, meter: this.avg() / this.goal }; },
+    check(end) { return end ? (this.avg() >= this.goal ? 'win' : 'lose') : null; },
+    result() { return [['Average flow around Kencom and Koja', pct(this.avg())]]; } },
+  { id: 'lights', name: 'Lights the wrong way', limit: 120, warm: 300, seed: 3, tools: ['lights'], goal: .4,
+    brief: 'It’s 5:30pm. Roadworks have shut every street across Moi Avenue and Accra Road except Kenyatta Avenue, so everyone crossing town has to use it, and somebody at City Hall has just retimed its lights. Keep average flow above 40% for two minutes, using Light timing.',
+    setup() {
+      setCity({ car: 80, matatu: 30, boda: 40 }, 1050);
+      for (const r of [0, 2, 3, 4]) closeRoadBetween(2, r, 3, r, true);
+      // the long green goes to the side streets
+      for (let c = 1; c <= 4; c++) nodes[nid(c, 1)].lt = 2;
+      scen.d.sum = 0; scen.d.n = 0;
+    },
+    // give the green back to Kenyatta Avenue
+    fix() { for (let c = 1; c <= 4; c++) nodes[nid(c, 1)].lt = 1; },
+    tick() { if (scen.t % 30 === 0) { scen.d.sum += flow; scen.d.n++; } },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+    status() { return { text: `Average flow ${pct(this.avg())}, now ${pct(flow)}. Keep it above ${pct(this.goal)}.`, meter: this.avg() / this.goal }; },
+    check(end) { return end ? (this.avg() >= this.goal ? 'win' : 'lose') : null; },
+    result() { return [['Average flow', pct(this.avg())]]; } },
 ];
 function startScenario(def) {
   if (cop.on) exitCop();
@@ -1949,7 +2012,7 @@ function startScenario(def) {
   if (!scen.def) {
     // the player’s own city, restored afterwards
     scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)),
-      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus) };
+      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus), bridge: roads.map(rd => rd.bridge), lt: nodes.map(n => n.lt) };
     saveSettings();
   }
   scen.def = def; scen.over = true; scen.d = {};
@@ -1988,16 +2051,17 @@ function finishScenario(won) {
     [{ label: 'Try again', primary: !won, fn: () => startScenario(d) }, { label: 'Back to the city', primary: won, fn: exitScenario }]);
 }
 function exitScenario() {
-  scen.def = null; scen.over = false;
+  scen.def = null; scen.over = false; crowdTo = -1;
   R = Math.random;
   for (const st of stages) st.mul = 1;
   restoreSettings(true);
   // roads built during the challenge go away; the player's own come back as they were
-  const { closed, shown, ow, bus } = scen.prior;
+  const { closed, shown, ow, bus, bridge, lt } = scen.prior;
   for (const rd of roads) {
     rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd);
-    rd.ow = rd.id < ow.length ? ow[rd.id] : -1; rd.bus = !!bus[rd.id];
+    rd.ow = rd.id < ow.length ? ow[rd.id] : -1; rd.bus = !!bus[rd.id]; rd.bridge = !!bridge[rd.id];
   }
+  for (const n of nodes) n.lt = lt[n.id];
   for (const v of vehicles) if (!v.dead && v.lane.road.hidden) removeVehicle(v, 'It left the city.');
   for (const p of peds) if (p.rd && p.rd.hidden) p.dead = true;
   afterTopology();
@@ -2052,7 +2116,7 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0) + (hard ? 3 : 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, towed: 0, jam: new Float64Array(N) };
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, towed: 0, jam: new Float64Array(N) };
       this.brief = `${hard ? 'Hard Friday. ' : ''}It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
@@ -2112,6 +2176,8 @@ function movesText() {
   if (d.closed) out.push(`${d.closed} closed`);
   if (d.oneway) out.push(`${d.oneway} one-way`);
   if (d.bus) out.push(`${d.bus} matatu ${d.bus === 1 ? 'lane' : 'lanes'}`);
+  if (d.bridge) out.push(`${d.bridge} ${d.bridge === 1 ? 'footbridge' : 'footbridges'}`);
+  if (d.lights) out.push(`${d.lights} ${d.lights === 1 ? 'light' : 'lights'} retimed`);
   if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
   return out.join(' · ') || 'No moves';
 }
@@ -2396,7 +2462,7 @@ function draw() {
       if (ev.power && !cop.on) col = blink ? '#ffb000' : 'rgba(255,176,0,.25)';
       else if (isGreen(n, ln.group)) {
         const ph = (T + n.offset) % CYCLE;
-        col = !cop.on && ((ln.group === 'H' && ph >= 165) || (ln.group === 'V' && ph >= 375)) ? '#ffb000' : '#22c55e';
+        col = !cop.on && ((ln.group === 'H' && ph >= SPLIT[n.lt] - 25) || (ln.group === 'V' && ph >= 375)) ? '#ffb000' : '#22c55e';
       } else col = '#ef3b2d';
       const e = ln.road.rh - ln.off + 2.5; // out to the kerb, whichever lane this is
       c.fillStyle = col; c.beginPath(); c.arc(ln.x2 + ln.nx * e, ln.y2 + ln.ny * e, 1.9, 0, Math.PI * 2); c.fill();
@@ -2444,7 +2510,7 @@ function draw() {
   }
   // pedestrians
   for (const p of peds) {
-    if (p.dead) continue;
+    if (p.dead || (p.cross >= 0 && p.rd.bridge)) continue;
     const A = nodes[p.a], B = nodes[p.b], L = p.len || 1;
     const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
     const rh = p.rd ? p.rd.rh : RH;
@@ -2456,6 +2522,7 @@ function draw() {
   for (const v of vehicles) { if (!v.dead) { vGeom(v); drawVehicle(c, v, k, blink); } }
   if (vip.phase === 'run') drawConvoy(c, k, blink);
   c.setTransform(k, 0, 0, k, 0, 0);
+  drawBridges(c);
   // the march
   if (march.on) {
     const total = march.pl[march.pl.length - 1].d;
@@ -2564,6 +2631,22 @@ function draw() {
       if (n.manual === 'X') { c.strokeStyle = '#fff'; c.lineWidth = 1.2; c.beginPath(); c.arc(n.x, n.y, 9, 0, Math.PI * 2); c.stroke(); }
     }
   }
+  // light timing: a bar along the direction with the longer green
+  if (!cop.on) {
+    c.strokeStyle = P.accent; c.lineWidth = 2.4; c.lineCap = 'round';
+    for (const n of nodes) {
+      if (!n.lt || !n.signal) continue;
+      c.beginPath();
+      if (n.lt === 1) { c.moveTo(n.x - 6, n.y); c.lineTo(n.x + 6, n.y); } else { c.moveTo(n.x, n.y - 6); c.lineTo(n.x, n.y + 6); }
+      c.stroke();
+    }
+    c.lineCap = 'butt';
+    if (tool === 'lights') {
+      c.globalAlpha = .45; c.lineWidth = 1;
+      for (const n of nodes) if (n.signal) { c.beginPath(); c.arc(n.x, n.y, 12, 0, Math.PI * 2); c.stroke(); }
+      c.globalAlpha = 1;
+    }
+  }
   // build mode
   if (tool === 'build' && !cop.on) {
     const pulse = 1 + .25 * Math.sin(now() / 200);
@@ -2648,6 +2731,26 @@ function drawVehicle(c, v, k, blink) {
   c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
   c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(-hl + 2.5, -hw + .9, L - 5, w - 1.8);
   c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .7, 2, w - 1.4);
+}
+// footbridges span the road above the traffic, with the people crossing them on top
+function drawBridges(c) {
+  for (const rd of roads) {
+    if (!rd.bridge || rd.hidden) continue;
+    const A = nodes[rd.a], B = nodes[rd.b], L = Math.hypot(B.x - A.x, B.y - A.y);
+    const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L, mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, h = rd.rh + SWK + 4;
+    c.save(); c.translate(mx, my); c.rotate(Math.atan2(uy, ux));
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-2.5, -h + 2, 7, 2 * h);
+    c.fillStyle = P.dark ? '#6a6c78' : '#c9c2b4'; c.fillRect(-3.5, -h, 7, 2 * h);
+    c.fillStyle = P.dark ? '#3e404a' : '#8d8577'; c.fillRect(-3.5, -h, 1, 2 * h); c.fillRect(2.5, -h, 1, 2 * h);
+    c.restore();
+  }
+  for (const p of peds) {
+    if (p.dead || p.cross < 0 || !p.rd.bridge) continue;
+    const A = nodes[p.a], B = nodes[p.b], L = p.len || 1, ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
+    const off = p.side * (p.rd.rh + SWK + 3) * (1 - 2 * p.cross);
+    p.x = A.x + ux * p.t + uy * off; p.y = A.y + uy * p.t - ux * off;
+    c.fillStyle = p.col; c.fillRect(p.x - 1.3, p.y - 1.3, 2.6, 2.6);
+  }
 }
 // outriders up front, then police and black SUVs, all flashing
 function drawConvoy(c, k, blink) {
@@ -2753,6 +2856,23 @@ function handleTap(x, y, slop = 1) {
       say(msg);
       buildFrom = -1;
     } else buildFrom = n.id;
+  } else if (tool === 'lights') {
+    const n = nearestNode(x, y, 22 * slop, n => n.signal);
+    if (!n) { flashHint('Tap a junction with traffic lights.'); return; }
+    n.lt = (n.lt + 1) % 3;
+    afterTopology();
+    if (n.lt) countMove('lights');
+    say(!n.lt ? `The lights at ${nodeName(n.id)} are back to an even split.`
+      : `Longer green for ${n.lt === 1 ? H_NAMES[n.r] : V_NAMES[n.c]} at ${nodeName(n.id)}.`);
+  } else if (tool === 'bridge') {
+    const rd = roadAt(x, y, slop);
+    if (!rd) { flashHint('Tap the middle of a road, between two junctions.'); return; }
+    const max = scen.def && scen.def.bridges;
+    if (!rd.bridge && max && roads.filter(r => r.bridge).length >= max) { flashHint(`You only have ${max} footbridges. Tap one to take it down first.`); return; }
+    rd.bridge = !rd.bridge;
+    afterTopology();
+    if (rd.bridge) countMove('bridge');
+    say(rd.bridge ? `A footbridge goes up over ${rd.name}. People cross above the traffic now.` : `The footbridge over ${rd.name} comes down.`);
   } else if (tool === 'close' || tool === 'oneway' || tool === 'bus') {
     const best = roadAt(x, y, slop);
     if (!best) { flashHint('Tap the middle of a road, between two junctions.'); return; }
@@ -2953,6 +3073,8 @@ function updateHint() {
     close: 'Tap a road to close it. Tap a closed road to reopen it.',
     oneway: 'Tap a road to make it one way. Tap again to flip it, and once more to make it two-way. Both lanes of a one-way road go the same way, so traffic can overtake.',
     bus: 'Tap a road to keep it for matatus (and kanjo). Tap it again to open it to everyone.',
+    bridge: 'Tap a road to put a footbridge over it, so people cross above the traffic instead of through it. Tap it again to take it down.',
+    lights: 'Tap a junction with lights: a longer green east–west, then north–south, then back to even.',
   }[tool];
   if ($('hint').textContent !== t) $('hint').textContent = t;
 }
