@@ -213,6 +213,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-tool="break" aria-pressed="false">Break down</button>
           <button data-tool="build" aria-pressed="false">Build road</button>
           <button data-tool="close" aria-pressed="false">Close road</button>
+          <button data-tool="oneway" aria-pressed="false">One way</button>
+          <button data-tool="bus" aria-pressed="false">Matatu lane</button>
         </div>
         <div class="mini"><button id="shareBtn">Copy link to this city</button></div>
         <p class="muted" style="margin-top:6px">The link remembers your roads, traffic, fuel price, events and the time of day.</p>
@@ -333,17 +335,20 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  and darkness by minute).
   city graph     Junctions (nodes), roads and directed lanes. Traffic keeps left. A lane is a straight segment
                  between junction pads; vehicles ride on it by distance `s`. Uhuru Highway roads get two lanes
-                 each way and a speed bonus. Stages keep one queue per route; `waiting` is their total.
+                 each way and a speed bonus. A road can be one way (rd.ow, the junction traffic heads to) or a
+                 matatu lane (rd.bus). Stages keep one queue per route; `waiting` is their total.
                  saveLayout()/loadLayout() keep the player's city in the URL hash. PLACE names the closest stage
                  or landmark to each junction for the traffic alerts.
   state          Everything that changes: tick count T, vehicles, pedestrians, events (ev), slider values (sl),
                  stats, the clock, fare-war state.
-  routing        Dijkstra on lane costs (length, congestion, breakdowns, speed), rerun every 20 ticks.
+  routing        Dijkstra on lane costs (length, congestion, breakdowns, speed), rerun every 20 ticks: dist for
+                 everyone, distM for matatus and kanjo, who may use matatu lanes. usable() says who may enter a lane.
                  chooseNext() picks the next lane at each junction; pickDest() picks where each kind of
                  road user is going.
   geometry       Curved junction connectors and positions along lanes.
   vehicles       stepVehicle() is the per-tick brain: follow the leader, stop for people, stages, lights and
-                 blocked junctions, run reds sometimes, squeeze past (bodas). Matatus dwell at stages
+                 blocked junctions, run reds sometimes, squeeze past (bodas). On one-way roads both lanes go the
+                 same way, so drivers keep to a side and overtake (changeSide). Matatus dwell at stages
                  (beginDwell / dwellStep) and leave town at their route's exit (leaveTown).
   kanjo          Patrols chase wanted matatus and pull them over.
   pedestrians    Sidewalk walking with a next-hop table, stage queueing and jaywalking obstacles.
@@ -354,7 +359,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   cop game       "You are the traffic cop" mode.
   popup, day     The shared modal and the end-of-day report.
   challenges     SCENARIOS: each has a seed (so every attempt starts from the same city), setup(),
-                 status(), check() and result(). setCity() builds the clean starting city. The player's settings
+                 status(), check() and result(), and optionally tools (the only ones the player gets) and fix()
+                 (a known way to win, which ?selftest also plays). setCity() builds the clean starting city. The player's settings
                  and roads are saved on the way in and restored on the way out (the cop shift does the same).
                  Open the page with ?selftest to play every challenge with no input; the console shows the results.
                  Anything new that runs during a challenge must not call R(), or every seeded city changes.
@@ -458,7 +464,7 @@ function addRoad(a, b) {
   const name = diag ? 'the new bypass' : A.r === B.r ? H_NAMES[A.r] : V_NAMES[A.c];
   // Uhuru Highway is a dual carriageway: two lanes each way
   const wide = !diag && A.c === 0 && B.c === 0;
-  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, lanes: [] };
+  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, ow: -1, bus: false, lanes: [] };
   roads.push(rd); roadMap.set(k, rd); A.roads.push(rd); B.roads.push(rd);
   if (wide) rd.lanes.push(makeLane(rd, a, b, RH * 1.5), makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH * 1.5), makeLane(rd, b, a, RH / 2));
   else rd.lanes.push(makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH / 2));
@@ -489,8 +495,9 @@ const ORIGINAL = new Set(roadMap.keys());
 // the player's city lives in the URL hash, and only what differs from the defaults is written:
 // b built roads, c closed roads, p population (matatus.bodas.cars.pedestrians.kanjo.jaywalking), f fuel,
 // s a fare fixed by hand (sacco.fare), e events (r rain, o power cut, n no kanjo, h rush hour, w fare war,
-// q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link")
-// e.g. #b=3-4,8-16&c=5-6&p=40.40.45.160.3.4&e=r&t=1050
+// q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link"),
+// o one-way roads (written the way traffic goes), m matatu lanes
+// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&p=40.40.45.160.3.4&e=r&t=1050
 const DEFAULT_SL = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
 const POP_KEYS = ['matatu', 'boda', 'car', 'ped', 'kanjo', 'jay'];
 function saveLayout(withClock) {
@@ -498,11 +505,15 @@ function saveLayout(withClock) {
   const pair = r => `${r.a}-${r.b}`;
   const b = roads.filter(r => !r.hidden && !ORIGINAL.has(rkey(r.a, r.b))).map(pair);
   const c = roads.filter(r => !r.hidden && !r.open && !r.locked).map(pair);
+  const o = roads.filter(r => !r.hidden && r.ow >= 0).map(r => `${r.ow === r.a ? r.b : r.a}-${r.ow}`);
+  const m = roads.filter(r => !r.hidden && r.bus).map(pair);
   // during a shift or a challenge, the player's own settings are the ones put aside
   const s = savedCity || settingsNow();
   const parts = [];
   if (b.length) parts.push('b=' + b.join(','));
   if (c.length) parts.push('c=' + c.join(','));
+  if (o.length) parts.push('o=' + o.join(','));
+  if (m.length) parts.push('m=' + m.join(','));
   if (POP_KEYS.some(k => s.sl[k] !== DEFAULT_SL[k])) parts.push('p=' + POP_KEYS.map(k => s.sl[k]).join('.'));
   if (s.sl.fuel !== DEFAULT_SL.fuel) parts.push('f=' + s.sl.fuel);
   if (s.manualSacco >= 0) parts.push(`s=${s.manualSacco}.${s.manualFare}`);
@@ -517,12 +528,16 @@ function loadLayout() {
   for (const part of hash.split('&')) {
     const [k, v] = part.split('=');
     if (!v) continue;
-    if (k === 'b' || k === 'c') {
+    if (['b', 'c', 'o', 'm'].includes(k)) {
       for (const p of v.split(',')) {
         const [a, b] = p.split('-').map(Number);
         if (!(a >= 0 && a < N && b >= 0 && b < N) || a === b) continue;
-        if (k === 'b') { if (validTargets(a).includes(b)) addRoad(a, b); }
-        else { const rd = roadMap.get(rkey(a, b)); if (rd) rd.open = false; }
+        if (k === 'b') { if (validTargets(a).includes(b)) addRoad(a, b); continue; }
+        const rd = roadMap.get(rkey(a, b));
+        if (!rd) continue;
+        if (k === 'c') rd.open = false;
+        else if (k === 'o') { if (!rd.wide) rd.ow = b; }
+        else rd.bus = true;
       }
     } else if (k === 'p') {
       v.split('.').forEach((x, i) => { if (POP_KEYS[i] && x !== '' && isFinite(x)) setSlider(POP_KEYS[i], +x); });
@@ -662,43 +677,54 @@ function fmtClock(m) {
 }
 
 // ---------- routing ----------
-const dist = new Float64Array(N * N);
+// a one-way road only takes traffic towards rd.ow; a matatu lane (rd.bus) is for matatus and kanjo
+const wrongWay = ln => ln.road.ow >= 0 && ln.to !== ln.road.ow;
+const busOk = v => v.type === 'matatu' || v.type === 'kanjo';
+const usable = (ln, mat) => ln.road.open && !ln.vip && !wrongWay(ln) && (mat || !ln.road.bus);
+// dist is for everyone; distM is for matatus and kanjo, who can use the matatu lanes too
+const dist = new Float64Array(N * N), distM = new Float64Array(N * N);
+const distFor = v => busOk(v) ? distM : dist;
 function computeRoutes() {
   for (const ln of lanes) {
     let occ = 0, b = 0;
     for (const v of ln.veh) { occ += v.len + MINGAP; if (v.broken || v.pulled > 0) b++; }
     ln.broken = b;
-    ln.cost = ln.L * (1 + 3 * Math.min(1, occ / Math.max(ln.L, 1))) / ln.speed + (b ? 2500 : 0) + 20
+    // on a one-way road traffic gets past a breakdown in the spare lane
+    ln.cost = ln.L * (1 + 3 * Math.min(1, occ / Math.max(ln.L, 1))) / ln.speed + (b ? (ln.road.ow >= 0 ? 150 : 2500) : 0) + 20
       + (ln.road.march ? 3000 : 0) + (nodes[ln.to].flood >= FLOODED ? 150 : 0);
   }
+  shortest(dist, false);
+  if (roads.some(r => r.bus && r.open)) shortest(distM, true); else distM.set(dist);
+}
+function shortest(D, mat) {
   const done = new Uint8Array(N);
   for (let t = 0; t < N; t++) {
-    for (let n = 0; n < N; n++) dist[n * N + t] = Infinity;
-    dist[t * N + t] = 0; done.fill(0);
+    for (let n = 0; n < N; n++) D[n * N + t] = Infinity;
+    D[t * N + t] = 0; done.fill(0);
     for (;;) {
       let u = -1, best = Infinity;
-      for (let n = 0; n < N; n++) if (!done[n] && dist[n * N + t] < best) { best = dist[n * N + t]; u = n; }
+      for (let n = 0; n < N; n++) if (!done[n] && D[n * N + t] < best) { best = D[n * N + t]; u = n; }
       if (u < 0) break;
       done[u] = 1;
       for (const ln of nodes[u].inL) {
-        if (!ln.road.open || ln.vip) continue;
+        if (!usable(ln, mat)) continue;
         const nd = best + ln.cost;
-        if (nd < dist[ln.from * N + t]) dist[ln.from * N + t] = nd;
+        if (nd < D[ln.from * N + t]) D[ln.from * N + t] = nd;
       }
     }
   }
 }
 function chooseNext(v, retry) {
-  const ln = v.lane, nd = nodes[ln.to];
+  const ln = v.lane, nd = nodes[ln.to], mat = busOk(v), D = distFor(v);
   let best = null, bc = Infinity, uturn = null;
   for (const o of nd.outL) {
-    if (!o.road.open || o.vip) continue;
+    if (!usable(o, mat)) continue;
     if (o.to === ln.from) { uturn = o; continue; }
-    const c = o.cost + dist[o.to * N + v.dest] + R() * 8;
+    const c = o.cost + D[o.to * N + v.dest] + R() * 8;
     if (c < bc) { bc = c; best = o; }
   }
   if (bc === Infinity) {
-    if (uturn && dist[uturn.to * N + v.dest] < Infinity) return uturn;
+    if (uturn && D[uturn.to * N + v.dest] < Infinity) return uturn;
     if (!retry && (best || uturn)) { v.dest = pickDest(v, ln.to); return chooseNext(v, true); }
     return best || uturn;
   }
@@ -715,9 +741,9 @@ function randomNodeWithRoad(not) {
 const isEdge = n => n.c === 0 || n.r === 0 || n.c === COLS - 1 || n.r === ROWS - 1;
 function routeDest(v, at) {
   const d = v.route.path[v.pi];
-  if (v.pi < v.route.path.length - 1 || dist[at * N + d] < Infinity) return d;
+  if (v.pi < v.route.path.length - 1 || distM[at * N + d] < Infinity) return d;
   let best = d, bd = Infinity;
-  for (const n of nodes) if (isEdge(n) && !n.stage && dist[at * N + n.id] < bd) { bd = dist[at * N + n.id]; best = n.id; }
+  for (const n of nodes) if (isEdge(n) && !n.stage && distM[at * N + n.id] < bd) { bd = distM[at * N + n.id]; best = n.id; }
   return best;
 }
 const leavingTown = v => v.route && !v.flee && v.leg === 'out' && v.pi === v.route.path.length - 1;
@@ -780,7 +806,7 @@ function vGeom(v) {
   const f = posAt(v, v.s), b = posAt(v, v.s - v.len);
   let x = (f[0] + b[0]) / 2, y = (f[1] + b[1]) / 2;
   const ang = Math.atan2(f[1] - b[1], f[0] - b[0]);
-  const lat = (v.type === 'boda' ? v.sq * 3.4 + v.kerb * 7 : 0) + (v.pulled > 0 || v.held ? 3 : 0);
+  const lat = (v.type === 'boda' ? v.sq * 3.4 + v.kerb * 7 : 0) + (v.pulled > 0 || v.held ? 3 : 0) - v.ovt * RH;
   x += Math.sin(ang) * lat; y -= Math.cos(ang) * lat;
   v.gx = x; v.gy = y; v.ga = ang;
 }
@@ -792,7 +818,7 @@ function makeVehicle(type) {
   const v = { id: ++vid, type, len: t.len, w: t.w, vmax: t.vmax * rnd(.92, 1.08), runP: t.runP, acc: t.acc, v: 0, s: 0,
     lane: null, prev: null, next: null, dest: 0, stuck: 0, broken: false, pulled: 0, busy: 0, dwell: 0, pax: 0, cap: 14,
     served: true, runRed: false, wanted: 0, offence: '', flee: false, chasedBy: null, target: null, chaseT: 0,
-    sq: 0, squeeze: false, racing: false, dead: false, gx: 0, gy: 0, ga: 0, brk: false, held: false, kerb: 0, alerted: false };
+    sq: 0, squeeze: false, side: 0, ovt: 0, lcT: 0, racing: false, dead: false, gx: 0, gy: 0, ga: 0, brk: false, held: false, kerb: 0, alerted: false };
   if (type === 'matatu') {
     v.sacco = pick(SACCOS); v.color = pick(v.sacco.bodies); v.stripe = v.sacco.stripe; v.name = pick(NAMES);
     v.greed = (rnd(200, 620)) | 0; v.overloader = R() < .25;
@@ -814,6 +840,8 @@ function busyRoute(sacco) {
   return sacco.routes[0];
 }
 function enterLane(v, ln, s, prev) {
+  // on a one-way road, take whichever side has more room
+  v.side = v.type !== 'boda' && twoLane(ln) && backRoom(ln, 1) > backRoom(ln, 0) + 5 ? 1 : 0;
   v.lane = ln; v.prev = prev; v.s = s; ln.veh.push(v);
   if (v.route && !v.flee) v.dest = routeDest(v, ln.to);
   v.served = !(v.route && !v.flee && ln.to === v.dest && nodes[ln.to].stage);
@@ -823,6 +851,25 @@ function enterLane(v, ln, s, prev) {
   if (ln.to === v.dest || v.flee || (v.type === 'kanjo' && v.target)) v.dest = pickDest(v, ln.to);
   v.next = chooseNext(v);
 }
+// A one-way road has two lanes the same way. Everything but bodas keeps to a side (0 the kerb, 1 the outside):
+// drivers follow whoever is ahead on their side, move across when the other side has more room, and keep left
+// when they can. Matatus stopping at the stage at the end move to the kerb.
+const twoLane = ln => ln.road.ow >= 0 && !wrongWay(ln);
+// the room at the back of one side of a lane, Infinity when nobody is on it
+function backRoom(ln, k) {
+  const b = ln.veh;
+  for (let j = b.length - 1; j >= 0; j--) { const u = b[j]; if (u.type !== 'boda' && u.side === k) return u.s - u.len; }
+  return Infinity;
+}
+function changeSide(v, a, i) {
+  const s = v.s, o = 1 - v.side;
+  const ahead = k => { for (let j = i - 1; j >= 0; j--) { const u = a[j]; if (u.type !== 'boda' && u.side === k) return u.s - u.len - s; } return Infinity; };
+  const g = ahead(v.side), go = ahead(o);
+  const want = !v.served ? o === 0 : v.side === 1 ? go > 80 : g < 50 && go > g + 15;
+  if (!want) return;
+  for (const u of a) if (u !== v && u.type !== 'boda' && u.side === o && u.s > s - v.len - 4 && u.s - u.len < s + 4) return;
+  v.side = o; v.lcT = T + 30;
+}
 function laneFree(ln, s, len) {
   for (const u of ln.veh) if (u.s + 6 > s - len && u.s - u.len - 6 < s) return false;
   return true;
@@ -830,7 +877,7 @@ function laneFree(ln, s, len) {
 // new matatus drive in from their route's edge of town
 function spawnAtExit() {
   const v = makeVehicle('matatu'), ex = nodes[v.route.exit];
-  const opts = ex.outL.filter(l => l.road.open && l.L > 30 && !l.vip && !l.road.march);
+  const opts = ex.outL.filter(l => usable(l, true) && l.L > 30 && !l.road.march);
   for (let t = 0; t < opts.length; t++) {
     const ln = opts[(t + ((R() * opts.length) | 0)) % opts.length], s = v.len + 2;
     if (!laneFree(ln, s, v.len)) continue;
@@ -845,7 +892,7 @@ function spawn(type, fromEdge) {
   if (type === 'matatu' && fromEdge) { const v = spawnAtExit(); if (v) return v; }
   for (let t = 0; t < 10; t++) {
     const ln = liveLanes[(R() * liveLanes.length) | 0];
-    if (!ln.road.open || ln.L < 30 || ln.vip || ln.road.march) continue;
+    if (!usable(ln, type === 'matatu' || type === 'kanjo') || ln.L < 30 || ln.road.march) continue;
     const v = makeVehicle(type);
     const s = rnd(v.len + 2, ln.L - 4);
     if (!laneFree(ln, s, v.len)) continue;
@@ -896,6 +943,8 @@ function stepVehicle(v, ln, i) {
   v.held = ln.vip && v.s > v.len;
   if (v.held) { v.v = 0; return; }
   const s = v.s, L = ln.L, a = ln.veh, boda = v.type === 'boda';
+  const pass = !boda && twoLane(ln);
+  if (pass && T >= v.lcT) changeSide(v, a, i);
   let sq = false, leader = null, lim = Infinity;
   for (let j = i - 1; j >= 0; j--) {
     const u = a[j], blk = u.broken || u.pulled > 0 || u.busy > 0;
@@ -907,8 +956,10 @@ function stepVehicle(v, ln, i) {
         continue;
       }
     } else if (u.type === 'boda' && !blk && u.s - u.len < s + 2) continue;
+    else if (pass && u.side !== v.side) continue;
     leader = u; break;
   }
+  v.ovt += ((pass ? v.side : 0) - v.ovt) * .15;
   if (boda && i + 1 < a.length && a[i + 1].type !== 'boda' && a[i + 1].s > s - v.len) sq = true;
   let vmax = v.vmax * wF * ln.speed;
   // flooded junctions: everyone crawls through the water
@@ -920,6 +971,9 @@ function stepVehicle(v, ln, i) {
     const gap = leader.s - leader.len - s;
     if (v.type === 'matatu' && leader.type === 'matatu' && leader.sacco !== v.sacco && gap < 40 && v.pax < 9) { v.racing = true; vmax *= 1.1; }
     lim = Math.min(lim, follow(gap));
+  } else if (!boda && v.next && twoLane(v.next)) {
+    const r = Math.max(backRoom(v.next, 0), backRoom(v.next, 1));
+    if (r < Infinity) lim = Math.min(lim, follow(L - s + connector(ln, v.next).len + r));
   } else if (v.next && v.next.road.open) {
     const nl = v.next, b = nl.veh;
     for (let j = b.length - 1; j >= 0; j--) {
@@ -970,7 +1024,7 @@ function stepVehicle(v, ln, i) {
   if (v.s >= L) {
     // matatus heading out leave at their exit, or at the edge they were sent to when the exit is cut off
     if (v.route && v.leg === 'out' && !v.flee && (ln.to === v.route.exit || (leavingTown(v) && ln.to === v.dest && isEdge(nodes[ln.to])))) { v.leaving = true; transfers.push(v); return; }
-    if (!v.next || !v.next.road.open || v.next.vip) v.next = chooseNext(v);
+    if (!v.next || !usable(v.next, busOk(v))) v.next = chooseNext(v);
     if (!v.next) { v.s = L - .01; v.v = 0; return; }
     if (nd.signal) {
       if (ev.power && !cop.on) {
@@ -1264,7 +1318,7 @@ function breakVehicle(v) {
 }
 function afterTopology() {
   refreshLanes(); updateSignals(); computeRoutes(); computePedNext();
-  for (const v of vehicles) if (!v.dead && v.next && !v.next.road.open) v.next = chooseNext(v);
+  for (const v of vehicles) if (!v.dead && v.next && !usable(v.next, busOk(v))) v.next = chooseNext(v);
   staticDirty = true;
   if (!scen.def) saveLayout();
 }
@@ -1745,17 +1799,20 @@ function stallOn(ln, pos) {
   vehicles.push(v); counts.car++; breakVehicle(v);
   return v;
 }
+const roadBetween = (c1, r1, c2, r2) => roadMap.get(rkey(nid(c1, r1), nid(c2, r2)));
 function closeRoadBetween(c1, r1, c2, r2, locked) {
-  const rd = roadMap.get(rkey(nid(c1, r1), nid(c2, r2)));
+  const rd = roadBetween(c1, r1, c2, r2);
   if (rd) { rd.open = false; rd.locked = !!locked; }
 }
+// one way from (c1, r1) to (c2, r2)
+function oneWay(c1, r1, c2, r2) { const rd = roadBetween(c1, r1, c2, r2); if (rd) rd.ow = nid(c2, r2); }
 // every attempt starts from the same fresh city, so the result depends on the player, not on luck
 function setCity(levels, clock) {
   endSurprises();
   ev.power = false; ev.rain = false; ev.rushT = 0; ev.kanjo = true; fareWarT = 0;
   manualSacco = -1; $('fixSacco').value = '-1'; $('fixRow').hidden = true;
   // challenges are played on the standard grid: the player's own roads are hidden until they leave
-  for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; rd.locked = false; }
+  for (const rd of roads) { rd.hidden = !ORIGINAL.has(rkey(rd.a, rd.b)); rd.open = !rd.hidden; rd.locked = false; rd.ow = -1; rd.bus = false; }
   if (selected && !selected.dead) selGoneMsg = 'It left the city.';
   for (const v of vehicles) v.dead = true;
   for (const ln of lanes) { ln.veh.length = 0; ln.peds.length = 0; }
@@ -1845,13 +1902,46 @@ const SCENARIOS = [
     status() { const q = this.queue(); return { text: `Route 111 at Railways: ${Math.floor(q)} waiting. Get it under 10.`, meter: 1 - (q - 10) / 45 }; },
     check() { return this.queue() < 10 ? 'win' : null; },
     result() { return [['Route 111 queue', String(Math.floor(this.queue()))]]; } },
+  { id: 'oneway', name: 'Tow trucks on strike', limit: 120, warm: 300, seed: 7, tools: ['oneway'], goal: .6,
+    brief: 'It’s 10am and the county tow trucks are on strike. Breakdowns line both sides of Moi Avenue and Kenyatta Avenue, and nobody can clear them. Keep average flow above 60% for two minutes. All you have is One way: on a one-way road, traffic overtakes a breakdown in the spare lane.',
+    setup() {
+      setCity({ car: 95, matatu: 34, boda: 40 }, 600);
+      // a breakdown in each direction on every block of both avenues
+      const blocks = [];
+      for (let r = 0; r < 4; r++) blocks.push(roadBetween(2, r, 2, r + 1));
+      for (let c = 1; c < 6; c++) blocks.push(roadBetween(c, 1, c + 1, 1));
+      for (const rd of blocks) for (const l of rd.lanes) stallOn(l, l.L * rnd(.35, .65));
+      scen.d.sum = 0; scen.d.n = 0;
+    },
+    // southbound on Moi Avenue, westbound on Kenyatta Avenue
+    fix() { for (let r = 0; r < 4; r++) oneWay(2, r, 2, r + 1); for (let c = 6; c > 1; c--) oneWay(c, 1, c - 1, 1); },
+    tick() { if (scen.t % 30 === 0) { scen.d.sum += flow; scen.d.n++; } },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+    status() { return { text: `Average flow ${pct(this.avg())}, now ${pct(flow)}. Keep it above ${pct(this.goal)}.`, meter: this.avg() / this.goal }; },
+    check(end) { return end ? (this.avg() >= this.goal ? 'win' : 'lose') : null; },
+    result() { return [['Average flow', pct(this.avg())]]; } },
+  { id: 'brt', name: 'Matatus first', limit: 120, warm: 300, seed: 31, tools: ['bus'], goal: 820,
+    brief: 'It’s 7:30am. The CBD is full of private cars, and the matatus are stuck behind them while the queues at every stage grow. Get 820 people on board in two minutes. All you have today is Matatu lane: cars and bodas have to go around.',
+    setup() {
+      setCity({ car: 120, matatu: 30, boda: 40 }, 450);
+      for (const st of stages) for (const k in st.q) st.q[k] = 40 / st.routes.length;
+      scen.d.b0 = null;
+    },
+    // a matatu lane the length of Moi Avenue; painting every road into the stages pushes the cars into the matatus' way
+    fix() { for (let r = 0; r < 4; r++) roadBetween(2, r, 2, r + 1).bus = true; },
+    boarded() { const b = stages.reduce((a, st) => a + st.boarded, 0); if (scen.d.b0 == null) scen.d.b0 = b; return b - scen.d.b0; },
+    tick() { if (scen.t === 1) this.boarded(); },
+    status() { const b = this.boarded(); return { text: `${b} of ${this.goal} on board.`, meter: b / this.goal }; },
+    check() { return this.boarded() >= this.goal ? 'win' : null; },
+    result() { return [['On board', String(this.boarded())]]; } },
 ];
 function startScenario(def) {
   if (cop.on) exitCop();
   $('modal').hidden = true;
   if (!scen.def) {
     // the player’s own city, restored afterwards
-    scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)) };
+    scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)),
+      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus) };
     saveSettings();
   }
   scen.def = def; scen.over = true; scen.d = {};
@@ -1860,6 +1950,7 @@ function startScenario(def) {
   afterTopology();
   for (let i = 0; i < def.warm; i++) tick();
   scen.t = 0; scen.over = false; paused = false;
+  if (!toolOk(tool)) { tool = 'follow'; buildFrom = -1; }
   say(`Challenge: ${def.name}.`, 3000);
   syncButtons();
 }
@@ -1894,24 +1985,37 @@ function exitScenario() {
   for (const st of stages) st.mul = 1;
   restoreSettings(true);
   // roads built during the challenge go away; the player's own come back as they were
-  const { closed, shown } = scen.prior;
-  for (const rd of roads) { rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd); }
+  const { closed, shown, ow, bus } = scen.prior;
+  for (const rd of roads) {
+    rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd);
+    rd.ow = rd.id < ow.length ? ow[rd.id] : -1; rd.bus = !!bus[rd.id];
+  }
   for (const v of vehicles) if (!v.dead && v.lane.road.hidden) removeVehicle(v, 'It left the city.');
   for (const p of peds) if (p.rd && p.rd.hidden) p.dead = true;
   afterTopology();
   newDay(); // a challenge rewrote the clock and the traffic, so the day report starts over
   syncButtons();
 }
-// open the page with ?selftest to play every challenge with no input: waiting should never win one
+// open the page with ?selftest to play every challenge with no input: waiting should never win one.
+// A challenge with a fix() is played again with that fix made at the start, and that should win.
 function selfTest() {
   testRuns = [];
-  for (const def of SCENARIOS) { startScenario(def); while (!scen.over) tick(); }
+  for (const def of SCENARIOS) {
+    startScenario(def); while (!scen.over) tick();
+    if (!def.fix) continue;
+    startScenario(def); def.fix(); afterTopology(); while (!scen.over) tick();
+    const r = testRuns.pop();
+    testRuns.push({ ...r, challenge: def.name + ', with the fix', idle: r.idle === 'WON' ? 'won' : 'LOST' });
+  }
   for (const r of testRuns) console.log('selftest: ' + Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' · '));
-  const won = testRuns.filter(r => r.idle === 'WON').map(r => r.challenge);
+  const won = testRuns.filter(r => r.idle === 'WON').map(r => r.challenge), lost = testRuns.filter(r => r.idle === 'LOST').map(r => r.challenge);
   console.log(won.length ? `selftest: won with no input: ${won.join(', ')}` : 'selftest: every challenge needs the player');
+  if (lost.length) console.log(`selftest: the fix didn't work: ${lost.join(', ')}`);
   testRuns = null;
   exitScenario();
 }
+// a challenge can limit which tools the player gets
+const toolOk = t => t === 'follow' || !scen.def || !scen.def.tools || scen.def.tools.includes(t);
 // ---------- daily jam ----------
 // everyone gets the same broken city each day; par is what doing nothing scores, and you need to beat it
 const DAILY_EPOCH = Date.UTC(2026, 11, 14);
@@ -1936,7 +2040,7 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, towed: 0, jam: new Float64Array(N) };
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, towed: 0, jam: new Float64Array(N) };
       this.brief = `It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
@@ -1966,6 +2070,8 @@ function movesText() {
   const d = scen.d, out = [];
   if (d.built) out.push(`${d.built} ${d.built === 1 ? 'road' : 'roads'} built`);
   if (d.closed) out.push(`${d.closed} closed`);
+  if (d.oneway) out.push(`${d.oneway} one-way`);
+  if (d.bus) out.push(`${d.bus} matatu ${d.bus === 1 ? 'lane' : 'lanes'}`);
   if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
   return out.join(' · ') || 'No moves';
 }
@@ -2121,6 +2227,13 @@ function renderStatic() {
     g.strokeStyle = rd.open ? P.road : P.closed; g.lineWidth = 2 * rd.rh;
     g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
   }
+  // matatu lanes are painted red, like the bus lanes they're named after
+  for (const rd of roads) {
+    if (!rd.bus || !rd.open) continue;
+    const A = nodes[rd.a], B = nodes[rd.b];
+    g.strokeStyle = P.dark ? 'rgba(196,60,44,.42)' : 'rgba(196,60,44,.5)'; g.lineWidth = 2 * rd.rh;
+    g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
+  }
   g.fillStyle = P.pad;
   for (const n of nodes) if (n.roads.some(r => !r.hidden)) g.fillRect(n.x - n.pad, n.y - n.pad, 2 * n.pad, 2 * n.pad);
   // markings run from pad edge to pad edge; nx, ny is the road's left-hand normal
@@ -2137,9 +2250,32 @@ function renderStatic() {
     if (rd.wide) {
       marking(rd, 1, P.line, .9, []); marking(rd, -1, P.line, .9, []);
       marking(rd, RH, 'rgba(255,255,255,.55)', .8, [5, 6]); marking(rd, -RH, 'rgba(255,255,255,.55)', .8, [5, 6]);
-    } else marking(rd, 0, P.line, 1.1, [6, 5]);
+    } else if (rd.ow >= 0) marking(rd, 0, 'rgba(255,255,255,.55)', .8, [5, 6]);
+    else marking(rd, 0, P.line, 1.1, [6, 5]);
   }
   g.setLineDash([]);
+  // one-way arrows, and the words on a matatu lane
+  for (const rd of roads) {
+    if (!rd.open || (rd.ow < 0 && !rd.bus)) continue;
+    const A = nodes[rd.a], B = nodes[rd.b];
+    let ang = Math.atan2(B.y - A.y, B.x - A.x);
+    if (rd.ow >= 0) {
+      const f = rd.ow === rd.b ? 0 : Math.PI;
+      g.fillStyle = 'rgba(255,255,255,.8)';
+      for (const t of rd.bus ? [.22, .78] : [.3, .7]) {
+        g.save(); g.translate(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t); g.rotate(ang + f);
+        for (const y of [-RH / 2, RH / 2]) { g.beginPath(); g.moveTo(4, y); g.lineTo(-2, y - 2.6); g.lineTo(-2, y + 2.6); g.closePath(); g.fill(); }
+        g.restore();
+      }
+    }
+    if (rd.bus) {
+      // keep the words the right way up
+      if (ang > Math.PI / 2 + .01 || ang < -Math.PI / 2 + .01) ang += Math.PI;
+      g.save(); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2); g.rotate(ang);
+      g.font = `800 6.5px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('MATATU ONLY', 0, .5);
+      g.restore();
+    }
+  }
   // closed roads: barriers + label
   for (const rd of roads) {
     if (rd.open || rd.hidden) continue;
@@ -2211,7 +2347,7 @@ function draw() {
   for (const n of nodes) {
     if (!n.signal) continue;
     for (const ln of n.inL) {
-      if (!ln.road.open) continue;
+      if (!ln.road.open || wrongWay(ln)) continue;
       let col;
       if (ev.power && !cop.on) col = blink ? '#ffb000' : 'rgba(255,176,0,.25)';
       else if (isGreen(n, ln.group)) {
@@ -2530,6 +2666,7 @@ function handleTap(x, y, slop = 1) {
     const n = nearestNode(x, y, 24 * slop, n => n.signal);
     if (n) { n.manual = n.manual === 'H' ? 'V' : n.manual === 'V' ? 'X' : 'H'; n.switchT = T; return; }
   }
+  if (!toolOk(tool)) { tool = 'follow'; syncButtons(); }
   // whatever the tool, a tap on a puddle sends the drain crew, and a tap on the breakdown holding up a motorcade tows it
   const b = vip.blocker;
   if (b && !b.dead && Math.hypot(b.gx - x, b.gy - y) < 16 * slop) {
@@ -2548,7 +2685,7 @@ function handleTap(x, y, slop = 1) {
     for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); countMove('towed'); log(`Tow truck cleared a breakdown on ${v.lane.road.name} near ${placeNear(v.lane.to)}.`, 'crash'); flashHint('Towed away.'); return; }
     let bl = null, bd = 10 * slop, bt = 0;
     for (const ln of lanes) {
-      if (!ln.road.open) continue;
+      if (!ln.road.open || wrongWay(ln)) continue;
       const [d, t] = distSeg(x, y, ln.x1, ln.y1, ln.x2, ln.y2);
       if (d < bd) { bd = d; bl = ln; bt = t; }
     }
@@ -2572,22 +2709,51 @@ function handleTap(x, y, slop = 1) {
       say(msg);
       buildFrom = -1;
     } else buildFrom = n.id;
-  } else if (tool === 'close') {
-    let best = null, bd = 12 * slop;
-    for (const rd of roads) {
-      if (rd.hidden) continue;
-      const A = nodes[rd.a], B = nodes[rd.b];
-      const [d] = distSeg(x, y, A.x, A.y, B.x, B.y);
-      if (d < bd && Math.hypot(A.x - x, A.y - y) > PAD && Math.hypot(B.x - x, B.y - y) > PAD) { bd = d; best = rd; }
-    }
+  } else if (tool === 'close' || tool === 'oneway' || tool === 'bus') {
+    const best = roadAt(x, y, slop);
     if (!best) { flashHint('Tap the middle of a road, between two junctions.'); return; }
     if (best.locked) { flashHint('Those are roadworks. They stay closed for this challenge.'); return; }
-    best.open = !best.open;
-    afterTopology();
-    if (!best.open) countMove('closed');
-    const msg = best.open ? `${cap1(best.name)} has reopened.` : `${cap1(best.name)} is closed. Traffic is rerouting.`;
-    say(msg);
+    if (tool === 'close') {
+      best.open = !best.open;
+      afterTopology();
+      if (!best.open) countMove('closed');
+      say(best.open ? `${cap1(best.name)} has reopened.` : `${cap1(best.name)} is closed. Traffic is rerouting.`);
+    } else if (tool === 'oneway') {
+      if (best.wide) { flashHint('Uhuru Highway is already a dual carriageway. Try a street in town.'); return; }
+      // two-way, one way, the other way, then back to two-way
+      best.ow = best.ow < 0 ? best.b : best.ow === best.b ? best.a : -1;
+      afterTopology();
+      if (best.ow >= 0) countMove('oneway');
+      say(best.ow < 0 ? `${cap1(best.name)} is two-way again.` : `${cap1(best.name)} is one way towards ${towards(best)}. Both lanes go that way now, so traffic can overtake.`);
+    } else {
+      best.bus = !best.bus;
+      afterTopology();
+      if (best.bus) countMove('bus');
+      say(best.bus ? `${cap1(best.name)} is for matatus only. Cars and bodas go around.` : `${cap1(best.name)} is open to everyone again.`);
+    }
+    const tr = trapped();
+    if (tr >= 0) flashHint(`Careful: traffic can get into ${nodeName(tr)} but can’t get out.`);
   }
+}
+function roadAt(x, y, slop) {
+  let best = null, bd = 12 * slop;
+  for (const rd of roads) {
+    if (rd.hidden) continue;
+    const A = nodes[rd.a], B = nodes[rd.b];
+    const [d] = distSeg(x, y, A.x, A.y, B.x, B.y);
+    if (d < bd && Math.hypot(A.x - x, A.y - y) > PAD && Math.hypot(B.x - x, B.y - y) > PAD) { bd = d; best = rd; }
+  }
+  return best;
+}
+// the cross street a one-way road heads towards
+function towards(rd) {
+  const A = nodes[rd.ow === rd.a ? rd.b : rd.a], B = nodes[rd.ow];
+  return rd.diag ? placeNear(B.id) : A.r === B.r ? V_NAMES[B.c] : H_NAMES[B.r];
+}
+// a junction drivers can reach but never leave
+function trapped() {
+  for (const n of nodes) if (n.inL.some(l => usable(l, false)) && !n.outL.some(l => usable(l, false))) return n.id;
+  return -1;
 }
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -2691,7 +2857,7 @@ function syncButtons() {
   $('playBtn').textContent = paused ? 'Play' : 'Pause';
   $('playBtn').setAttribute('aria-pressed', String(paused));
   document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === speed)));
-  document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
+  document.querySelectorAll('[data-tool]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.tool === tool)); b.disabled = !toolOk(b.dataset.tool); });
   document.querySelectorAll('[data-clock]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.clock === clockRate)));
   $('evRain').setAttribute('aria-pressed', String(ev.rain));
   $('evRush').setAttribute('aria-pressed', String(ev.rushT > 0));
@@ -2741,6 +2907,8 @@ function updateHint() {
     break: 'Tap a lane to stall a vehicle there. Tap a broken-down vehicle to tow it away.',
     build: buildFrom >= 0 ? 'Now tap a highlighted junction to build the road, or tap the same junction to cancel.' : 'Tap a junction, then a neighbouring junction (diagonals too) to build a road.',
     close: 'Tap a road to close it. Tap a closed road to reopen it.',
+    oneway: 'Tap a road to make it one way. Tap again to flip it, and once more to make it two-way. Both lanes of a one-way road go the same way, so traffic can overtake.',
+    bus: 'Tap a road to keep it for matatus (and kanjo). Tap it again to open it to everyone.',
   }[tool];
   if ($('hint').textContent !== t) $('hint').textContent = t;
 }
@@ -2757,6 +2925,7 @@ function vehicleDoing(v) {
   if (v.stuck > 120) return `Stuck for ${Math.round(v.stuck / SEC)} seconds`;
   if (v.type === 'boda' && v.squeeze && v.v > .1) return `Squeezing past traffic at ${kmh(v)} km/h`;
   if (v.racing) return `Racing a rival Sacco to the next stage at ${kmh(v)} km/h`;
+  if (v.ovt > .5 && v.v > .3) return `Overtaking in the outside lane at ${kmh(v)} km/h`;
   if (v.v < .05) return 'Stopped';
   if (leavingTown(v)) return `Heading out to ${v.route.to} at ${kmh(v)} km/h`;
   if (v.route && v.leg === 'in') return `Bringing commuters into town at ${kmh(v)} km/h`;

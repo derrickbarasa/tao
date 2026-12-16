@@ -27,6 +27,10 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 | Break down | Tap a lane to stall a vehicle. Tap a broken-down vehicle to tow it. |
 | Build road | Tap a junction, then a neighbour (diagonals too), to fill a gap or add a bypass. |
 | Close road | Tap a road to close or reopen it. |
+| One way | Tap a road to make it one way, tap again to flip it, and once more to make it two-way. |
+| Matatu lane | Tap a road to keep it for matatus (and kanjo), or tap again to open it to everyone. |
+
+On a **one-way road** both lanes go the same way. Drivers pull out to overtake slow traffic, breakdowns and matatus loading at a stage, while matatus heading for the stage keep to the kerb. You lose a direction, though, so traffic that used to go the other way has to go around. **Matatu lanes** are painted red, like Nairobi's bus lanes. Matatus get a clear run, and cars and bodas go around. Paint too many and the cars you push out end up jamming the junctions the matatus need. If a change leaves a junction that traffic can get into but not out of, you'll get a warning.
 
 **Keyboard:** focus the map, move the cursor with the arrow keys and press Enter or Space to tap. Escape closes popups.
 
@@ -74,15 +78,17 @@ When the shift ends, **Copy result** gives you a card to share: your points, fiv
 
 ## Challenges
 
-Short puzzles with a goal and a time limit. Traffic, weather, fares and the clock are locked, so you have to use your tools.
+Short puzzles with a goal and a time limit. Traffic, weather, fares and the clock are locked, so you have to use your tools. Some challenges give you only one.
 
 - **Jam buster:** clear breakdowns and get the gridlocked CBD flowing again.
 - **Rainy rush, Moi Avenue closed:** keep the city moving through an evening downpour with a main road shut.
 - **Sacco boss:** find the fare that earns Rongai Rockets more per matatu than its rivals.
 - **Clear Kencom by 8am:** unblock the roads into an overflowing stage before the morning rush peaks.
 - **Roadworks at Railways:** every road into Railways is shut, and the route 111 crowd for Ngong keeps growing. Build your own way in.
+- **Tow trucks on strike:** breakdowns line both sides of Moi Avenue and Kenyatta Avenue, and all you have is One way. Pick the directions that let traffic overtake them.
+- **Matatus first:** a rush hour full of private cars, and all you have is Matatu lane. Get 820 people on board in two minutes.
 
-Every attempt starts from the same city on the standard grid with default settings, so the result depends on what you do, not luck. Roads you've built are set aside during a challenge and come back afterwards, along with your sliders, events and clock. Roads you build during a challenge are cleared away. Completed challenges are marked in your browser.
+Every attempt starts from the same city on the standard grid with default settings, so the result depends on what you do, not luck. Roads you've built, closed, made one way or turned into matatu lanes are set aside during a challenge and come back afterwards, along with your sliders, events and clock. Anything you change during a challenge is cleared away. Completed challenges are marked in your browser.
 
 ## End of the day
 
@@ -90,13 +96,13 @@ At midnight you get a report on the day: passengers carried, the busiest stage a
 
 ## Share a city
 
-Your city is saved in the page URL: roads you build or close, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
+Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
 
 ## Changing things
 
 All the code is in `index.html`. A guide at the top of the script explains how the sections fit together and lists the numbers worth tweaking.
 
-After changing a challenge, open `index.html?selftest`. It plays every challenge with no input and prints the results to the browser console. None of them should be won by waiting.
+After changing a challenge, open `index.html?selftest`. It plays every challenge with no input and prints the results to the browser console. None of them should be won by waiting. A challenge with a `fix()` (a known way to win) is played again with it, and that run should win.
 
 ## Notes
 
