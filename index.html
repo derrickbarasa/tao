@@ -233,6 +233,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-tool="lights" aria-pressed="false">Light timing</button>
           <button data-tool="terminus" aria-pressed="false">Move stage</button>
           <button data-tool="brt" aria-pressed="false">BRT line</button>
+          <button data-tool="xway" aria-pressed="false">Expressway</button>
         </div>
         <div class="mini"><button id="shareBtn">Copy link to this city</button></div>
         <p class="muted" style="margin-top:6px">The link remembers your roads, traffic, fuel price, events and the time of day.</p>
@@ -380,6 +381,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   kanjo          Patrols chase wanted matatus and pull them over.
   BRT            setBrt() opens or closes the line. The buses aren't vehicles: brtStep() moves each one along
                  Moi Avenue, brtDwell() loads it at the stages, and brtTick() holds the cross streets for it.
+  expressway     setXway() sets the toll (0 closes it). Cars go up in rampUp(), ride the deck in xwayTick() and come
+                 down in rampDown(); takesXway() decides who pays.
   pedestrians    Sidewalk walking with a next-hop table, stage queueing and jaywalking obstacles.
   populations    Spawning and despawning towards slider targets, the city fare, Sacco pricing, traffic flow.
   surprises      VIP motorcades, maandamano marches and flooded drains (free city only, never in a seeded run),
@@ -433,6 +436,9 @@ const STAGE_DEFS = [['Kencom', 2, 1, 'Fig Tree', 2, 0], ['Ambassadeur', 2, 2, 'B
 const TERMINUS_RIDERS = .7;
 // the BRT line runs the length of Moi Avenue: how many buses, how many people each takes, and how they drive
 const BRT_COL = 2, BRT_BUSES = 4, BRT_CAP = 90, BRT_LEN = 24, BRT_W = 7, BRT_SPEED = 1.5, BRT_ACC = .03;
+// the expressway above Uhuru Highway: the tolls it can charge, the share of drivers willing to pay each one, and how
+// fast traffic moves up there
+const XWAY_TOLLS = [100, 300, 600], XWAY_TAKE = [.9, .55, .2], XWAY_SPEED = 2.4;
 // named junctions for the map and the traffic alerts; on a 7 × 5 grid these are approximate
 const LANDMARK_DEFS = [['University Way roundabout', 0, 0], ['Kenyatta Avenue roundabout', 0, 1], ['Haile Selassie roundabout', 0, 4],
   ['Sarova Stanley', 1, 1], ['Globe Roundabout', 2, 0], ['Koja', 3, 1], ['Archives', 3, 2], ['Tea Room', 3, 3]];
@@ -518,7 +524,7 @@ function makeLane(rd, from, to, off) {
   const nx = dy, ny = -dx, extra = rd.diag ? 7 : 0, pA = A.pad + extra, pB = B.pad + extra;
   const ln = { id: lanes.length, road: rd, from, to, dx, dy, nx, ny, off, pad: pA, padB: pB, speed: rd.wide ? 1.3 : 1,
     x1: A.x + dx * pA + nx * off, y1: A.y + dy * pA + ny * off, x2: B.x - dx * pB + nx * off, y2: B.y - dy * pB + ny * off,
-    L: d - pA - pB, segLen: d, veh: [], peds: [], crowd: [], vip: false, group: Math.abs(dx) >= Math.abs(dy) ? 'H' : 'V', cost: d, broken: 0 };
+    L: d - pA - pB, segLen: d, veh: [], peds: [], crowd: [], vip: false, inner: rd.wide && off < RH, group: Math.abs(dx) >= Math.abs(dy) ? 'H' : 'V', cost: d, broken: 0 };
   lanes.push(ln); A.outL.push(ln); B.inL.push(ln);
   return ln;
 }
@@ -538,8 +544,8 @@ const ORIGINAL = new Set(roadMap.keys());
 // q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link"),
 // o one-way roads (written the way traffic goes), m matatu lanes, x footbridges, l light timing (junction.1 for a
 // longer east–west green, junction.2 for north–south), g stages moved out to their terminus (by index), r=1 the
-// BRT line on Moi Avenue
-// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&x=22-23&l=9.2&g=0,2&r=1&p=40.40.45.160.3.4&e=r&t=1050
+// BRT line on Moi Avenue, z the expressway's toll
+// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&x=22-23&l=9.2&g=0,2&r=1&z=300&p=40.40.45.160.3.4&e=r&t=1050
 const DEFAULT_SL = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
 const POP_KEYS = ['matatu', 'boda', 'car', 'ped', 'kanjo', 'jay'];
 function saveLayout(withClock) {
@@ -563,6 +569,7 @@ function saveLayout(withClock) {
   if (l.length) parts.push('l=' + l.join(','));
   if (g.length) parts.push('g=' + g.join(','));
   if (brt.on) parts.push('r=1');
+  if (xway.toll) parts.push('z=' + xway.toll);
   if (POP_KEYS.some(k => s.sl[k] !== DEFAULT_SL[k])) parts.push('p=' + POP_KEYS.map(k => s.sl[k]).join('.'));
   if (s.sl.fuel !== DEFAULT_SL.fuel) parts.push('f=' + s.sl.fuel);
   if (s.manualSacco >= 0) parts.push(`s=${s.manualSacco}.${s.manualFare}`);
@@ -598,6 +605,8 @@ function loadLayout() {
       for (const i of v.split(',').map(Number)) if (stages[i] && stages[i].term) moveStage(stages[i], true);
     } else if (k === 'r') {
       if (v === '1') setBrt(true);
+    } else if (k === 'z') {
+      if (XWAY_TOLLS.includes(+v)) setXway(+v);
     } else if (k === 'p') {
       v.split('.').forEach((x, i) => { if (POP_KEYS[i] && x !== '' && isFinite(x)) setSlider(POP_KEYS[i], +x); });
     } else if (k === 'f' && isFinite(v)) setSlider('fuel', +v);
@@ -693,6 +702,9 @@ let fareWarT = 0, manualSacco = -1, manualFare = 50;
 let moment = { text: '', until: 0, at: 0 };
 const transfers = [];
 const brt = { on: false, buses: [] };
+// toll 0 while the expressway is closed; cars are the ones up on it, trips and paid count since the page opened
+const xway = { toll: 0, cars: [], trips: 0, paid: 0 };
+let throughCars = .3; // the share of new car trips that are headed along Uhuru Highway
 const cop = { on: false, over: false, t: 0, score: 0, low: 0, level: 0, best: 0, carried0: 0, jam: new Float64Array(N), flows: [] };
 try { cop.best = +localStorage.getItem('tao-cop-best') || 0; } catch (e) { cop.best = 0; }
 
@@ -756,11 +768,12 @@ function fmtClock(m) {
 
 // ---------- routing ----------
 // a one-way road only takes traffic towards rd.ow; a matatu lane (rd.bus) is for matatus and kanjo; the BRT line
-// is for nobody but the BRT buses, which drive themselves (brtStep)
+// is for nobody but the BRT buses, which drive themselves (brtStep); the expressway's pillars stand in the inside lane
+// of Uhuru Highway each way (ln.inner)
 const wrongWay = ln => ln.road.ow >= 0 && ln.to !== ln.road.ow;
 const busOk = v => v.type === 'matatu' || v.type === 'kanjo';
 const onBrt = rd => brt.on && rd.moi;
-const usable = (ln, mat) => ln.road.open && !ln.vip && !wrongWay(ln) && (mat || !ln.road.bus) && !onBrt(ln.road);
+const usable = (ln, mat) => ln.road.open && !ln.vip && !wrongWay(ln) && (mat || !ln.road.bus) && !onBrt(ln.road) && !(xway.toll && ln.inner);
 // dist is for everyone; distM is for matatus and kanjo, who can use the matatu lanes too
 const dist = new Float64Array(N * N), distM = new Float64Array(N * N);
 const distFor = v => busOk(v) ? distM : dist;
@@ -840,7 +853,7 @@ function pickDest(v, from) {
   if (v.type === 'kanjo' && v.target && !v.target.dead) return v.target.lane.to === from ? v.target.lane.from : v.target.lane.to;
   if (v.type === 'boda' && R() < 0.4) { let s; do s = pick(STAGE_IDS); while (s === from); return s; }
   // through traffic: plenty of cars are just passing along Uhuru Highway
-  if (v.type === 'car' && R() < 0.3) { const d = nid(0, (R() * ROWS) | 0); if (d !== from) return d; }
+  if (v.type === 'car' && R() < throughCars) { const d = nid(0, (R() * ROWS) | 0); if (d !== from) return d; }
   return randomNodeWithRoad(from);
 }
 
@@ -1109,6 +1122,8 @@ function stepVehicle(v, ln, i) {
   v.squeeze = sq;
   v.sq += ((sq ? 1 : 0) - v.sq) * .15;
   if (v.s >= L) {
+    // a driver going a long way along Uhuru Highway may pay to go up onto the expressway instead
+    if (xway.toll && nd.c === 0 && takesXway(v, nd)) { v.upRamp = true; transfers.push(v); return; }
     // matatus heading out leave at their exit, or at the edge they were sent to when the exit is cut off
     if (v.route && v.leg === 'out' && !v.flee && (ln.to === v.route.exit || (leavingTown(v) && ln.to === v.dest && isEdge(nodes[ln.to])))) { v.leaving = true; transfers.push(v); return; }
     if (!v.next || !usable(v.next, busOk(v))) v.next = chooseNext(v);
@@ -1140,6 +1155,7 @@ function junctionBlocked(nd, ln) {
 }
 function doTransfer(v) {
   if (v.leaving) { leaveTown(v); return; }
+  if (v.upRamp) { rampUp(v); return; }
   const ln = v.lane, nx = v.next, i = ln.veh.indexOf(v);
   if (i >= 0) ln.veh.splice(i, 1);
   enterLane(v, nx, v.s - ln.L - connector(ln, nx).len, ln);
@@ -1340,6 +1356,62 @@ function brtTick() {
       return !b.dwell && !brtStopsAt(b, n) && a < n.pad + 30 && a > -(n.pad + BRT_LEN);
     });
   }
+}
+
+// ---------- expressway ----------
+// While xway.toll is set, an elevated toll road runs above Uhuru Highway with a ramp at every junction on it, and its
+// pillars take the inside lane each way below. Only cars may use it. A car on Uhuru Highway heading for a junction
+// at least two blocks further along pays the toll if its driver thinks it's worth it, leaves the streets (it's
+// dead to the vehicle list but still counted in counts.car) and rides the deck. At its exit it comes back down as
+// soon as there's room, so a busy exit backs cars up onto the deck. The deck doesn't use R(); the cars coming down
+// pick where to go next like anyone else.
+const XWAY_X = nodes[nid(0, 0)].x;
+// each driver has their own limit, so the same driver decides the same way at every ramp
+const tollOk = v => ((Math.imul(v.id, 2654435761) >>> 0) % 1000) / 1000 < XWAY_TAKE[XWAY_TOLLS.indexOf(xway.toll)];
+function takesXway(v, n) {
+  if (v.type !== 'car' || v.broken) return false;
+  const d = nodes[v.dest];
+  return d.c === 0 && Math.abs(d.r - n.r) >= 2 && tollOk(v);
+}
+function setXway(toll) {
+  // closing it brings nobody down: the cars up there finish their trips and leave the city
+  if (!toll) { counts.car -= xway.cars.length; xway.cars = []; }
+  xway.toll = toll;
+}
+function rampUp(v) {
+  const ln = v.lane, i = ln.veh.indexOf(v), n = nodes[ln.to], to = nodes[v.dest];
+  if (i >= 0) ln.veh.splice(i, 1);
+  v.dead = true; anyDead = true; v.upRamp = false;
+  if (v === selected) selGoneMsg = `It paid ${fmtMoney(xway.toll)} and took the expressway.`;
+  xway.cars.push({ v, y: n.y, dir: Math.sign(to.y - n.y), to: to.id, sp: 1, dest: -1 });
+  xway.trips++; xway.paid += xway.toll;
+}
+// down the ramp onto the street, if the lane it wants has room
+function rampDown(c) {
+  const v = c.v, n = nodes[c.to];
+  if (c.dest < 0) c.dest = pickDest(v, n.id);
+  let best = null, bc = Infinity;
+  for (const o of n.outL) {
+    if (!usable(o, false) || o.L < 30) continue;
+    const k = o.cost + dist[o.to * N + c.dest];
+    if (k < bc) { bc = k; best = o; }
+  }
+  if (!best || !laneFree(best, v.len + 2, v.len)) return false;
+  v.dead = false; v.dest = c.dest; v.stuck = 0; v.v = v.vmax * .5;
+  enterLane(v, best, v.len + 2, null);
+  vehicles.push(v);
+  return true;
+}
+function xwayTick() {
+  for (const c of xway.cars) {
+    const end = nodes[c.to].y - c.dir * 14;
+    let lim = Math.min(XWAY_SPEED * wF, stopAt(c.dir * (end - c.y)));
+    for (const o of xway.cars) if (o !== c && o.dir === c.dir && c.dir * (o.y - c.y) > 0) lim = Math.min(lim, follow(c.dir * (o.y - c.y) - o.v.len));
+    c.sp = c.sp > lim ? lim : Math.min(lim, c.sp + .05);
+    c.y += c.dir * c.sp;
+    if (c.dir * (end - c.y) < 2 && rampDown(c)) c.down = true;
+  }
+  if (xway.cars.some(c => c.down)) xway.cars = xway.cars.filter(c => !c.down);
 }
 
 // ---------- pedestrians ----------
@@ -1776,6 +1848,7 @@ function tick() {
   }
   for (const v of transfers) doTransfer(v);
   if (brt.on) brtTick();
+  if (xway.cars.length) xwayTick();
   kanjoStep();
   vipTick();
   if (T % 30 === 0) floodTick();
@@ -2028,7 +2101,7 @@ function hideModal() {
 let day = null, dayNum = 1, dayPending = false;
 function newDay() {
   dayPending = false;
-  day = { carried: stats.carried, reds: stats.reds, pulled: stats.pulled, gaveUp: stats.gaveUp,
+  day = { carried: stats.carried, reds: stats.reds, xwayTrips: xway.trips, xwayPaid: xway.paid, pulled: stats.pulled, gaveUp: stats.gaveUp,
     earn: SACCOS.map(s => s.earn), routes: Object.fromEntries(ROUTES.map(r => [r.no, r.carried])), roadJam: new Map(), nodeJam: new Float64Array(N), low: 1, lowAt: '' };
   for (const st of stages) st.boarded = 0;
 }
@@ -2060,6 +2133,7 @@ function dayRows() {
     ['Red lights run', (stats.reds - day.reds).toLocaleString()],
     ['Matatus pulled over', String(stats.pulled - day.pulled)],
     ['Drivers who gave up', String(stats.gaveUp - day.gaveUp)],
+    ...(xway.trips > day.xwayTrips ? [['Expressway', `${(xway.trips - day.xwayTrips).toLocaleString()} trips, ${fmtMoney(xway.paid - day.xwayPaid)} in tolls`]] : []),
   ];
 }
 function endOfDay() {
@@ -2114,6 +2188,7 @@ function setCity(levels, clock) {
   for (const v of vehicles) v.dead = true;
   for (const ln of lanes) { ln.veh.length = 0; ln.peds.length = 0; }
   vehicles = []; peds = [];
+  setXway(0); throughCars = .3;
   for (const k in counts) counts[k] = 0;
   T = 0; vid = 0;
   for (const s of SACCOS) Object.assign(s, { fare: 60, markup: 0, boarded: 0, offered: 0 });
@@ -2304,6 +2379,23 @@ const SCENARIOS = [
     },
     check(end) { return end ? (this.avg() >= this.goal && this.queue() < this.wait ? 'win' : 'lose') : null; },
     result() { return [['Average flow', pct(this.avg())], ['Waiting on Moi Avenue', String(this.queue())]]; } },
+  { id: 'xway', name: 'Expressway tolls', limit: 120, warm: 300, seed: 13, tools: ['xway'], goal: .45, money: 30000,
+    brief: 'It’s 5:30pm and everyone is heading home along Uhuru Highway. The expressway above it is ready, and its operator wants KSh 30,000 in tolls in the next two minutes. Open it and set the toll: too cheap and the money isn’t there, too dear and drivers stay down below. Keep flow above 45% too.',
+    setup() {
+      setCity({ car: 120, matatu: 26, boda: 40 }, 1050);
+      throughCars = .6;
+      scen.d = { sum: 0, n: 0, paid: xway.paid };
+    },
+    // KSh 100 jams the exits and earns too little, and at KSh 600 too few drivers pay
+    fix() { setXway(300); },
+    tolls() { return xway.paid - scen.d.paid; },
+    tick() { if (scen.t % 30 === 0) { scen.d.sum += flow; scen.d.n++; } },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+    status() {
+      return { text: `Average flow ${pct(this.avg())}, aim for ${pct(this.goal)}. ${fmtMoney(this.tolls())} of ${fmtMoney(this.money)} in tolls.`, meter: Math.min(this.avg() / this.goal, this.tolls() / this.money) };
+    },
+    check(end) { return end ? (this.avg() >= this.goal && this.tolls() >= this.money ? 'win' : 'lose') : null; },
+    result() { return [['Average flow', pct(this.avg())], ['Tolls', fmtMoney(this.tolls())]]; } },
 ];
 function startScenario(def) {
   if (cop.on) exitCop();
@@ -2312,7 +2404,7 @@ function startScenario(def) {
   if (!scen.def) {
     // the player’s own city, restored afterwards
     scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)),
-      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus), bridge: roads.map(rd => rd.bridge), lt: nodes.map(n => n.lt), out: stages.map(st => st.out), brt: brt.on };
+      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus), bridge: roads.map(rd => rd.bridge), lt: nodes.map(n => n.lt), out: stages.map(st => st.out), brt: brt.on, xway: xway.toll };
     saveSettings();
   }
   scen.def = def; scen.over = true; scen.d = {};
@@ -2357,14 +2449,14 @@ function exitScenario() {
   restoreSettings(true);
   // roads built during the challenge go away; the player's own come back as they were
   const { closed, shown, ow, bus, bridge, lt, out } = scen.prior;
-  setBrt(false);
+  setBrt(false); setXway(0); throughCars = .3;
   for (const rd of roads) {
     rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd);
     rd.ow = rd.id < ow.length ? ow[rd.id] : -1; rd.bus = !!bus[rd.id]; rd.bridge = !!bridge[rd.id];
   }
   for (const n of nodes) n.lt = lt[n.id];
   stages.forEach((st, i) => moveStage(st, out[i]));
-  setBrt(scen.prior.brt);
+  setBrt(scen.prior.brt); setXway(scen.prior.xway);
   for (const v of vehicles) if (!v.dead && v.lane.road.hidden) removeVehicle(v, 'It left the city.');
   for (const p of peds) if (p.rd && p.rd.hidden) p.dead = true;
   afterTopology();
@@ -2419,7 +2511,7 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0) + (hard ? 3 : 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, brt: 0, towed: 0, jam: new Float64Array(N) };
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, brt: 0, xway: 0, towed: 0, jam: new Float64Array(N) };
       this.brief = `${hard ? 'Hard Friday. ' : ''}It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
@@ -2483,6 +2575,7 @@ function movesText() {
   if (d.lights) out.push(`${d.lights} ${d.lights === 1 ? 'light' : 'lights'} retimed`);
   if (d.terminus) out.push(`${d.terminus} ${d.terminus === 1 ? 'stage' : 'stages'} moved out`);
   if (d.brt) out.push('BRT line opened');
+  if (d.xway) out.push('Expressway opened');
   if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
   return out.join(' · ') || 'No moves';
 }
@@ -2700,6 +2793,14 @@ function renderStatic() {
       g.restore();
     }
   }
+  // the expressway's pillars, standing in the inside lane of Uhuru Highway each way
+  if (xway.toll) {
+    g.fillStyle = P.dark ? '#5d606b' : '#8d9099';
+    for (const ln of lanes) {
+      if (!ln.inner || ln.road.hidden) continue;
+      for (let d = 10; d < ln.L - 4; d += 26) g.fillRect(ln.x1 + ln.dx * d - 3, ln.y1 + ln.dy * d - 3, 6, 6);
+    }
+  }
   // BRT stations: a platform on the kerb where the buses stop, and the line's name down the road
   if (brt.on) {
     g.fillStyle = P.dark ? '#2fbf8a' : '#13865d';
@@ -2857,6 +2958,7 @@ function draw() {
   if (vip.phase === 'run') drawConvoy(c, k, blink);
   for (const b of brt.buses) drawBrtBus(c, b, k, blink);
   c.setTransform(k, 0, 0, k, 0, 0);
+  if (xway.toll) drawXway(c, k, blink);
   drawBridges(c);
   // the march
   if (march.on) {
@@ -3098,6 +3200,21 @@ function drawBrtBus(c, b, k, blink) {
   c.fillStyle = '#0d0d12'; c.fillRect(-.5, -hw, 1, BRT_W); c.fillRect(hl - 2.6, -hw + .8, 2, BRT_W - 1.6);
   if (b.dwell > 0 && blink) { c.fillStyle = '#ffb000'; c.fillRect(-hl + 3, -hw - 1.2, 3, 1.2); c.fillRect(3, -hw - 1.2, 3, 1.2); }
 }
+// the deck above Uhuru Highway with a ramp at each junction, and the cars on it; it casts a shadow onto the road
+function drawXway(c, k, blink) {
+  const top = nodes[nid(0, 0)].y - 18, bot = nodes[nid(0, ROWS - 1)].y + 18, hw = 9, deck = P.dark ? 'rgba(78,81,92,.9)' : 'rgba(122,125,134,.9)';
+  c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(XWAY_X - hw + 4, top + 4, 2 * hw, bot - top);
+  c.fillStyle = deck; c.fillRect(XWAY_X - hw, top, 2 * hw, bot - top);
+  for (let r = 0; r < ROWS; r++) c.fillRect(XWAY_X + hw, nodes[nid(0, r)].y - 26, 6, 14);
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.fillRect(XWAY_X - hw, top, 1, bot - top); c.fillRect(XWAY_X + hw - 1, top, 1, bot - top);
+  c.fillStyle = 'rgba(255,214,0,.8)'; c.fillRect(XWAY_X - .4, top, .8, bot - top);
+  for (const d of xway.cars) {
+    const v = d.v;
+    v.gx = XWAY_X + d.dir * 4.5; v.gy = d.y - d.dir * v.len / 2; v.ga = d.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+    drawVehicle(c, v, k, blink);
+  }
+  c.setTransform(k, 0, 0, k, 0, 0);
+}
 // footbridges span the road above the traffic, with the people crossing them on top
 function drawBridges(c) {
   for (const rd of roads) {
@@ -3253,6 +3370,16 @@ function handleTap(x, y, slop = 1) {
     if (brt.on) countMove('brt');
     say(brt.on ? 'The BRT line on Moi Avenue is open. Only the buses use it, and cross traffic waits for them at the junctions.'
       : 'The BRT line has closed. Moi Avenue is open to everyone again.');
+  } else if (tool === 'xway') {
+    const rd = roadAt(x, y, slop);
+    if (!rd || !rd.wide) { flashHint('Tap Uhuru Highway. The expressway runs above the whole of it.'); return; }
+    // closed, then each toll in turn, then closed again
+    const i = XWAY_TOLLS.indexOf(xway.toll);
+    setXway(i + 1 < XWAY_TOLLS.length ? XWAY_TOLLS[i + 1] : 0);
+    afterTopology();
+    if (i < 0) countMove('xway');
+    say(i < 0 ? `The expressway is open at ${fmtMoney(xway.toll)} a trip. Its pillars take a lane of Uhuru Highway each way.`
+      : xway.toll ? `The expressway toll is now ${fmtMoney(xway.toll)}.` : 'The expressway has closed. Uhuru Highway has all its lanes back.');
   } else if (tool === 'bridge') {
     const rd = roadAt(x, y, slop);
     if (!rd) { flashHint('Tap the middle of a road, between two junctions.'); return; }
@@ -3350,7 +3477,9 @@ const SW = new Map(Object.entries({
   'Jam buster': 'Vunja jam', 'Rainy rush, Moi Avenue closed': 'Mvua na msongamano, Moi Avenue imefungwa', 'Sacco boss': 'Bosi wa Sacco',
   'Clear Kencom by 8am': 'Safisha Kencom kabla ya saa mbili', 'Roadworks at Railways': 'Ujenzi Railways', 'Tow trucks on strike': 'Magari ya kuvuta yamegoma',
   'Matatus first': 'Matatu kwanza', 'After the rally': 'Baada ya mkutano', 'Lights the wrong way': 'Taa zimepangwa vibaya',
-  'Matatu ban': 'Marufuku ya matatu', 'BRT on Moi Avenue': 'BRT kwenye Moi Avenue',
+  'Matatu ban': 'Marufuku ya matatu', 'BRT on Moi Avenue': 'BRT kwenye Moi Avenue', 'Expressway tolls': 'Ushuru wa barabara ya juu',
+  'It’s 5:30pm and everyone is heading home along Uhuru Highway. The expressway above it is ready, and its operator wants KSh 30,000 in tolls in the next two minutes. Open it and set the toll: too cheap and the money isn’t there, too dear and drivers stay down below. Keep flow above 45% too.':
+    'Ni saa kumi na moja na nusu jioni na kila mtu anaelekea nyumbani kupitia Uhuru Highway. Barabara ya juu iko tayari, na mwendeshaji wake anataka KSh 30,000 za ushuru ndani ya dakika mbili zijazo. Ifungue na uweke ushuru: ukiwa rahisi mno pesa hazitoshi, ukiwa ghali mno madereva wanabaki chini. Dumisha pia mtiririko juu ya 45%.',
   'A flood of cars and ten breakdowns have locked up the CBD. Get traffic flow above 55% and hold it there for 8 seconds, within 90 seconds. Tap breakdowns to tow them, and build or close roads. You can’t change how much traffic there is.':
     'Mafuriko ya magari na magari kumi yaliyoharibika yamefunga CBD. Panda mtiririko juu ya 55% na uudumishe kwa sekunde 8, ndani ya sekunde 90. Gusa magari yaliyoharibika uyavute, na ujenge au ufunge barabara. Huwezi kubadilisha idadi ya magari.',
   'It’s 5:30pm, it’s pouring, and Moi Avenue is shut from Kenyatta Avenue to Ronald Ngala Street. The diversions on Kimathi Street and Accra Road are full of breakdowns. Keep average flow above 60% for two minutes. Tow, build bypasses and close roads.':
@@ -3374,7 +3503,7 @@ const SW = new Map(Object.entries({
   'It’s 7:30am. Moi Avenue is full of private cars, and the crowds at Kencom and Ambassadeur keep growing. Open the BRT line to move them, but every car that used Moi Avenue will have to go another way. Keep fewer than 100 people waiting on Moi Avenue on average and flow above 38% for two minutes. You also have One way, for the streets either side.':
     'Ni saa moja na nusu asubuhi. Moi Avenue imejaa magari binafsi, na umati Kencom na Ambassadeur unazidi kukua. Fungua njia ya BRT uwasafirishe, lakini kila gari lililotumia Moi Avenue litalazimika kupita njia nyingine. Dumisha wastani wa watu chini ya 100 wanaosubiri Moi Avenue na mtiririko juu ya 38% kwa dakika mbili. Una pia Njia moja, kwa barabara za pande zote mbili.',
   'Flow at the end': 'Mtiririko mwishoni', 'Average flow': 'Wastani wa mtiririko', 'Kencom queue': 'Foleni ya Kencom', 'Route 111 queue': 'Foleni ya route 111',
-  'On board': 'Abiria ndani', 'Waiting on Moi Avenue': 'Wanaosubiri Moi Avenue', 'Average flow in the middle of town': 'Wastani wa mtiririko katikati ya mji', 'Average flow around Kencom and Koja': 'Wastani wa mtiririko karibu na Kencom na Koja',
+  'On board': 'Abiria ndani', 'Waiting on Moi Avenue': 'Wanaosubiri Moi Avenue', 'Tolls': 'Ushuru', 'Average flow in the middle of town': 'Wastani wa mtiririko katikati ya mji', 'Average flow around Kencom and Koja': 'Wastani wa mtiririko karibu na Kencom na Koja',
   'You did it': 'Umeweza', 'Not this time': 'Si safari hii', 'The city won this round. Try a different approach.': 'Jiji limeshinda raundi hii. Jaribu mbinu nyingine.',
   'Time': 'Muda', 'Try again': 'Jaribu tena', ' · done': ' · imekamilika',
   // daily jam
@@ -3427,6 +3556,11 @@ const SW = new Map(Object.entries({
     'Njia ya BRT kwenye Moi Avenue imefunguliwa. Mabasi pekee yanaitumia, na magari yanayovuka yanayasubiri kwenye makutano.',
   'The BRT line has closed. Moi Avenue is open to everyone again.': 'Njia ya BRT imefungwa. Moi Avenue iko wazi kwa wote tena.',
   'BRT line': 'Njia ya BRT', 'BRT line opened': 'njia ya BRT imefunguliwa', 'It was towed off the BRT line.': 'Imevutwa kutoka njia ya BRT.',
+  'Tap Uhuru Highway to open a toll expressway above it. Tap again to raise the toll, and once more after the top toll to close it. Only cars use it, and fewer pay as the toll goes up.':
+    'Gusa Uhuru Highway ufungue barabara ya juu ya kulipia juu yake. Gusa tena upandishe ushuru, na mara moja zaidi baada ya ushuru wa juu kabisa uifunge. Magari binafsi pekee yanaitumia, na wachache hulipa ushuru ukipanda.',
+  'Tap Uhuru Highway. The expressway runs above the whole of it.': 'Gusa Uhuru Highway. Barabara ya juu inapita juu yake yote.',
+  'The expressway has closed. Uhuru Highway has all its lanes back.': 'Barabara ya juu imefungwa. Uhuru Highway imerudishiwa laini zake zote.',
+  'Expressway': 'Barabara ya juu', 'Expressway opened': 'barabara ya juu imefunguliwa',
   // the follow card
   'Broken down, hazards on': 'Imeharibika, taa za hatari zinawaka', 'Pulled over by kanjo': 'Imesimamishwa na kanjo', 'Booking a matatu crew': 'Inaandika dereva na makanga',
   'Full, about to leave': 'Imejaa, inakaribia kuondoka', 'Stopped': 'Imesimama', 'Tap any vehicle on the map to follow it.': 'Gusa gari lolote kwenye ramani ulifuate.',
@@ -3548,6 +3682,11 @@ const SW_P = [
   [/^(.+) is closed\. Matatus are back at (.+)\.$/, (m, a, b) => `${a} imefungwa. Matatu zimerudi ${b}.`],
   [/^(\d+) stages? moved out$/, (m, n) => `stage ${n} zimehamishwa`],
   [/^Average flow (\d+%), aim for (\d+%)\. (\d+) waiting on Moi Avenue on average, aim for under (\d+)\.$/, (m, a, b, n, g) => `Wastani wa mtiririko ${a}, lenga ${b}. Wastani wa watu ${n} wanasubiri Moi Avenue, lenga chini ya ${g}.`],
+  [/^The expressway is open at (.+) a trip\. Its pillars take a lane of Uhuru Highway each way\.$/, (m, a) => `Barabara ya juu imefunguliwa kwa ${a} kwa safari. Nguzo zake zinachukua laini moja ya Uhuru Highway kila upande.`],
+  [/^The expressway toll is now (.+)\.$/, (m, a) => `Ushuru wa barabara ya juu sasa ni ${a}.`],
+  [/^It paid (.+) and took the expressway\.$/, (m, a) => `Imelipa ${a} ikapanda barabara ya juu.`],
+  [/^Average flow (\d+%), aim for (\d+%)\. (.+) of (.+) in tolls\.$/, (m, a, b, n, g) => `Wastani wa mtiririko ${a}, lenga ${b}. Ushuru ${n} kati ya ${g}.`],
+  [/^([\d,]+) trips, (.+) in tolls$/, (m, n, a) => `safari ${n}, ushuru ${a}`],
   [/^BRT bus to (.+): (\d+) of (\d+) on board\.$/, (m, a, n, c) => `Basi la BRT kwenda ${a}: abiria ${n} kati ya ${c}.`],
   [/^Around Kencom and Koja: average flow (\d+%), now (\d+%)\. Keep it above (\d+%)\.$/, (m, a, b, c) => `Karibu na Kencom na Koja: wastani wa mtiririko ${a}, sasa ${b}. Udumishe juu ya ${c}.`],
   [/^(\d+:\d\d) left\.$/, (m, t) => `Zimebaki ${t}.`],
@@ -3812,6 +3951,7 @@ function updateHint() {
     lights: 'Tap a junction with lights: a longer green east–west, then north–south, then back to even.',
     terminus: 'Tap a stage in town to move it out to a terminus at the edge, so matatus stop loading in the CBD. Riders have to walk further, and some won’t bother. Tap it again to bring it back.',
     brt: 'Tap Moi Avenue to turn it into a BRT line: big buses on their own road, loading at Kencom and Ambassadeur. Nobody else can drive on it. Tap it again to give it back.',
+    xway: 'Tap Uhuru Highway to open a toll expressway above it. Tap again to raise the toll, and once more after the top toll to close it. Only cars use it, and fewer pay as the toll goes up.',
   }[tool];
   t = tr(t);
   if ($('hint').textContent !== t) $('hint').textContent = t;

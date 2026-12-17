@@ -33,6 +33,7 @@ Traffic keeps left. Drivers route around jams with live congestion costs, queues
 | Light timing | Tap a junction with lights to give east–west a longer green, then north–south, then back to even. |
 | Move stage | Tap Kencom, Ambassadeur or Odeon to move it out to a terminus at the edge of town. Tap it again to bring it back. |
 | BRT line | Tap Moi Avenue to turn the whole of it into a BRT line. Tap it again to give it back to everyone. |
+| Expressway | Tap Uhuru Highway to open a toll expressway above it at KSh 100. Tap again for KSh 300, again for KSh 600, and once more to close it. |
 
 On a **one-way road** both lanes go the same way. Drivers pull out to overtake slow traffic, breakdowns and matatus loading at a stage, while matatus heading for the stage keep to the kerb. You lose a direction, though, so traffic that used to go the other way has to go around. **Matatu lanes** are painted red, like Nairobi's bus lanes. Matatus get a clear run, and cars and bodas go around. Paint too many and the cars you push out end up jamming the junctions the matatus need. If a change leaves a junction that traffic can get into but not out of, you'll get a warning.
 
@@ -41,6 +42,8 @@ People on a road with a **footbridge** walk to the middle and cross above the tr
 **Move stage** is Nairobi's old idea of banning matatus from the CBD. Kencom moves out to Fig Tree, Ambassadeur to the Bus Station and Odeon to Muthurwa. The queue walks out with it, the routes load at the terminus instead, and a faded sign marks the old spot. Fewer matatus dwell in the middle of town, but riders have to walk further: 30% fewer people turn up at a terminus, and the commuters dropped there walk back into town across the traffic. Railways and Machakos are already at the edge, so they stay where they are. A route that loads at two stages can end up crossing town to reach both termini.
 
 **BRT line** is the bus rapid transit Nairobi has planned for years. Moi Avenue becomes a green busway from University Way to Haile Selassie Avenue, and nobody else drives on it. Four long buses run up and down it. Each one takes 90 people from Kencom and Ambassadeur, drops them at the end of the line and turns round. A stage moved out to Fig Tree or the Bus Station is on the line too. Cross traffic gets the green at every junction on Moi Avenue, except when a bus is coming through. The cars that used Moi Avenue have to find another way north or south, so Kimathi Street and Accra Road fill up.
+
+The **Expressway** is an elevated toll road above Uhuru Highway, with a ramp at every junction on it. Cars heading at least two blocks along the highway can pay to go up, ride above the traffic and come down at their exit. Matatus and bodas aren't allowed on it. Its pillars stand in the inside lane each way, so the highway below loses half its room. The toll decides who pays: nine drivers in ten at KSh 100, about half at KSh 300 and one in five at KSh 600. Too cheap and so many cars pour off at the exits that they back up onto the deck. The end-of-day report counts the trips and the tolls.
 
 **Keyboard:** focus the map, move the cursor with the arrow keys and press Enter or Space to tap. Escape closes popups.
 
@@ -111,6 +114,7 @@ Short puzzles with a goal and a time limit. Traffic, weather, fares and the cloc
 - **Lights the wrong way:** Kenyatta Avenue is the only way across town, and City Hall has given the long green to the side streets. Find the lights and fix them.
 - **Matatu ban:** the morning rush, with 60 matatus loading in the middle of town. Move stages out to termini to keep flow in the middle above 45%, and still get 950 people on board. Move all three and too many riders stay home.
 - **BRT on Moi Avenue:** the morning rush with 150 cars, and crowds at Kencom and Ambassadeur that matatus can't keep up with. Keep fewer than 100 people waiting on Moi Avenue and flow above 38% for two minutes. The BRT line moves the crowds, but on its own it pushes too many cars onto Kimathi Street and Accra Road. You also have One way.
+- **Expressway tolls:** the evening rush home along Uhuru Highway. Open the expressway and set a toll that earns its operator KSh 30,000 in two minutes while flow stays above 45%. Too cheap or too dear and the money isn't there.
 
 Every attempt starts from the same city on the standard grid with default settings, so the result depends on what you do, not luck. Roads you've built, closed, made one way or turned into matatu lanes are set aside during a challenge and come back afterwards, along with your sliders, events and clock. Anything you change during a challenge is cleared away. Completed challenges are marked in your browser.
 
@@ -120,7 +124,7 @@ At midnight you get a report on the day: passengers carried, the busiest stage a
 
 ## Share a city
 
-Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, footbridges, light timing, stages moved out to a terminus, the BRT line, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
+Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, footbridges, light timing, stages moved out to a terminus, the BRT line, the expressway and its toll, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
 
 ## Changing things
 
