@@ -134,6 +134,8 @@ At midnight you get a report on the day: passengers carried, the busiest stage a
 
 Your city is saved in the page URL: roads you build, close or make one way, matatu lanes, footbridges, light timing, stages moved out to a terminus, the BRT line, the expressway and its toll, the population sliders, the fuel price, a fare you've fixed by hand, and the events (rain, power cut, rush hour, fare war, kanjo patrols, surprises). **Copy link to this city** adds the time of day, so you can send someone a whole scenario, like a rainy 5:30pm with no kanjo and Moi Avenue shut. Older links with only roads still work.
 
+**Record clip**, above the map, films the next ten seconds of the city as a video, captioned with the time of day. You can stop it early. On a phone you can share it straight to WhatsApp or anywhere else; otherwise save it. Safari makes MP4 and other browsers make WebM. The button only shows in browsers that can record a canvas.
+
 ## Changing things
 
 All the code is in `index.html`. A guide at the top of the script explains how the sections fit together and lists the numbers worth tweaking.

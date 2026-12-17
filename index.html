@@ -146,6 +146,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-speed="4" aria-pressed="false">4×</button>
         </div>
         <button id="soundBtn" aria-pressed="false">Sound off</button>
+        <button id="clipBtn" aria-pressed="false" hidden>Record clip</button>
         <button id="installBtn" hidden>Install</button>
         <button id="langBtn" lang="sw">Kiswahili</button>
       </div>
@@ -418,6 +419,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  layer and a colour at a time, since a phone pays for each fill. Map colours come from CSS --m-* vars.
   input          Taps on the map, per tool, and the keyboard cursor that taps the same way.
   sound          Synthesised hooters, siren, motorcade yelps, rain, city hum and boda buzz (Web Audio), off by default.
+  clips          Record clip: ten seconds of the canvas as a video to share or save.
   UI             Side panel (tabs on phones), headline, follow card, wiring of every control, the first-visit
                  welcome, then boot().
 
@@ -3323,6 +3325,7 @@ function draw() {
   }
   // keyboard cursor
   if (document.activeElement === cv) { c.strokeStyle = P.accent; c.lineWidth = 2; c.strokeRect(kbX() - 10, kbY() - 10, 20, 20); }
+  if (clip.rec) drawClipMark(c, k);
 }
 // Vehicles are drawn a layer at a time across the whole list (bodies, then roof details, then glass, then lights,
 // then bodas), one path per colour, rather than one vehicle at a time. A busy city is then a few dozen fills instead
@@ -3746,6 +3749,9 @@ const SW = new Map(Object.entries({
   // matatu career
   'Buy your own matatu': 'Nunua matatu yako', 'Get the nganya makeover': 'Ipambe iwe nganya', 'Buy another matatu': 'Nunua matatu nyingine',
   'Owner’s target': 'Lengo la mwenye gari', 'Your drivers': 'Madereva wako', 'Savings': 'Akiba',
+  // clips
+  'Record clip': 'Rekodi video', 'Stop recording': 'Acha kurekodi', 'Your clip': 'Video yako', 'Size': 'Ukubwa', 'Share': 'Shiriki', 'Save': 'Hifadhi',
+  'Up to ten seconds of the city, ready to send.': 'Hadi sekunde kumi za jiji, tayari kutuma.', 'This browser can’t record clips.': 'Kivinjari hiki hakiwezi kurekodi video.',
   // the map
   'MATATU ONLY': 'MATATU PEKEE', 'Roadworks': 'Ujenzi', 'Closed': 'Imefungwa',
   // taps
@@ -4127,6 +4133,59 @@ function soundFrame(dt) {
   if (vip.phase === 'run') yelp();
 }
 
+// ---------- clips ----------
+// Record clip films the map for ten seconds (canvas.captureStream and MediaRecorder) with a caption drawn on, then
+// offers the video to share or save: MP4 where the browser makes it (Safari), WebM elsewhere. A browser can't keep a
+// rolling buffer to cut the last ten seconds from, since a recording only plays from its first chunk, so it films ahead.
+const CLIP_MS = 10000;
+const clip = { rec: null };
+const canClip = () => !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+function recordClip() {
+  if (clip.rec) return;
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const parts = [];
+  let rec;
+  try { rec = new MediaRecorder(cv.captureStream(30), { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 4e6 }); }
+  catch (e) { flashHint('This browser can’t record clips.'); return; }
+  rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  rec.onstop = () => {
+    rec.stream.getTracks().forEach(t => t.stop());
+    clip.rec = null; syncButtons();
+    const blob = new Blob(parts, { type: (rec.mimeType || type || 'video/webm').split(';')[0] });
+    if (blob.size) clipReady(blob);
+  };
+  rec.start(1000);
+  clip.rec = rec;
+  setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, CLIP_MS);
+  syncButtons();
+}
+function clipReady(blob) {
+  const file = new File([blob], `tao-${fmtClock(clockMin).replace(':', '')}.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}`, { type: blob.type });
+  const share = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  const save = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  showModal('Your clip', 'Up to ten seconds of the city, ready to send.', [['Size', `${(blob.size / 1e6).toFixed(1)} MB`]],
+    [...(share ? [{ label: 'Share', primary: true, fn: () => navigator.share({ files: [file] }).catch(() => { /* cancelled */ }) }] : []),
+      { label: 'Save', primary: !share, fn: save }, { label: 'Back to the city' }]);
+}
+// the caption on a clip, which also shows on screen while it records
+function drawClipMark(c, k) {
+  const t = `Tao · ${fmtClock(clockMin)}`;
+  c.save(); c.setTransform(k, 0, 0, k, 0, 0);
+  c.font = `700 22px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle';
+  const w = c.measureText(t).width + 48;
+  c.fillStyle = 'rgba(0,0,0,.6)'; c.beginPath();
+  if (c.roundRect) c.roundRect(10, 10, w, 40, 20); else c.rect(10, 10, w, 40);
+  c.fill();
+  c.fillStyle = '#ff3b30'; c.beginPath(); c.arc(32, 30, 7, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#fff'; c.fillText(t, 48, 31);
+  c.restore();
+}
+
 // ---------- UI ----------
 const $ = id => document.getElementById(id);
 function syncOutputs() {
@@ -4166,6 +4225,9 @@ function syncButtons() {
   $('fareWar').textContent = tr(fareWarT > 0 ? 'Fare war on' : 'Start a fare war');
   $('soundBtn').textContent = tr(audio.on ? 'Sound on' : 'Sound off');
   $('soundBtn').setAttribute('aria-pressed', String(audio.on));
+  $('clipBtn').hidden = !canClip();
+  $('clipBtn').textContent = tr(clip.rec ? 'Stop recording' : 'Record clip');
+  $('clipBtn').setAttribute('aria-pressed', String(!!clip.rec));
   $('copBtn').textContent = tr(cop.on ? 'End shift' : 'Start a shift');
   $('copBtn').setAttribute('aria-pressed', String(cop.on));
   $('copHud').hidden = !cop.on;
@@ -4426,6 +4488,7 @@ function wire() {
   $('dhReds').onclick = () => { drive.reckless = !drive.reckless; if (drive.on) drive.v.runRed = drive.reckless; syncButtons(); };
   $('dhEnd').onclick = () => endDrive();
   $('careerBuy').onclick = buyStep;
+  $('clipBtn').onclick = () => { if (clip.rec) clip.rec.stop(); else recordClip(); };
   $('goRestart').onclick = startCop;
   $('goShare').onclick = () => { if (cop.result) copyText(copShareText(cop.result)); };
   $('goExit').onclick = exitCop;
