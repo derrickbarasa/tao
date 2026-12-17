@@ -2955,7 +2955,8 @@ function draw() {
     c.fillStyle = p.col; c.fillRect(p.x - 1.3, p.y - 1.3, 2.6, 2.6);
   }
   // vehicles
-  for (const v of vehicles) { if (!v.dead) { vGeom(v); drawVehicle(c, v, k, blink); } }
+  for (const v of vehicles) if (!v.dead) vGeom(v);
+  drawVehicles(c, vehicles.filter(v => !v.dead), k, blink);
   if (vip.phase === 'run') drawConvoy(c, k, blink);
   for (const b of brt.buses) drawBrtBus(c, b, k, blink);
   c.setTransform(k, 0, 0, k, 0, 0);
@@ -3139,60 +3140,90 @@ function draw() {
   // keyboard cursor
   if (document.activeElement === cv) { c.strokeStyle = P.accent; c.lineWidth = 2; c.strokeRect(kbX() - 10, kbY() - 10, 20, 20); }
 }
-function drawVehicle(c, v, k, blink) {
-  const cs = Math.cos(v.ga) * k, sn = Math.sin(v.ga) * k;
-  c.setTransform(cs, sn, -sn, cs, v.gx * k, v.gy * k);
+// Vehicles are drawn a layer at a time across the whole list (bodies, then roof details, then glass, then lights,
+// then bodas), one path per colour, rather than one vehicle at a time. A busy city is then a few dozen fills instead
+// of well over a thousand, which is what keeps a phone smooth. Where two vehicles overlap their layers can
+// interleave, which is too small to notice. Each layer maps a colour to quads (8 numbers each) and dots (x, y, r).
+const vLayers = Array.from({ length: 5 }, () => new Map()), rackLines = [];
+let vc = 1, vs = 0, vx = 0, vy = 0; // the vehicle being added: its rotation and centre
+function vEntry(layer, col) {
+  let e = vLayers[layer].get(col);
+  if (!e) vLayers[layer].set(col, e = { q: [], d: [] });
+  return e;
+}
+// a quad given by its four corners in the vehicle's own frame (x forward, y to the side)
+function vQuad(layer, col, x0, y0, x1, y1, x2, y2, x3, y3) {
+  vEntry(layer, col).q.push(vx + vc * x0 - vs * y0, vy + vs * x0 + vc * y0, vx + vc * x1 - vs * y1, vy + vs * x1 + vc * y1,
+    vx + vc * x2 - vs * y2, vy + vs * x2 + vc * y2, vx + vc * x3 - vs * y3, vy + vs * x3 + vc * y3);
+}
+const vRect = (layer, col, x, y, w, h) => vQuad(layer, col, x, y, x + w, y, x + w, y + h, x, y + h);
+function vDot(layer, col, x, y, r) { vEntry(layer, col).d.push(vx + vc * x - vs * y, vy + vs * x + vc * y, r); }
+function vLine(x0, y0, x1, y1) { rackLines.push(vx + vc * x0 - vs * y0, vy + vs * x0 + vc * y0, vx + vc * x1 - vs * y1, vy + vs * x1 + vc * y1); }
+function addVehicle(v, blink) {
+  vc = Math.cos(v.ga); vs = Math.sin(v.ga); vx = v.gx; vy = v.gy;
   const L = v.len, w = v.w, hl = L / 2, hw = w / 2;
   if (v.type === 'boda') {
-    c.fillStyle = '#1d1d22'; c.fillRect(-3, -1, 6, 2);
-    c.fillStyle = v.broken ? '#8b8b8b' : ev.rain ? '#2f6fd6' : v.color; c.beginPath(); c.arc(-.4, 0, 1.7, 0, Math.PI * 2); c.fill();
+    vRect(4, '#1d1d22', -3, -1, 6, 2);
+    vDot(4, v.broken ? '#8b8b8b' : ev.rain ? '#2f6fd6' : v.color, -.4, 0, 1.7);
     return;
   }
   if (v.broken) {
-    c.fillStyle = '#8b8b8b'; c.fillRect(-hl, -hw, L, w);
-    c.fillStyle = '#5a5a5a'; c.fillRect(hl - 3, -hw + .7, 2, w - 1.4);
-    if (blink) { c.fillStyle = '#ff9a00'; for (const [x, y] of [[hl - 1, -hw], [hl - 1, hw - 1.2], [-hl, -hw], [-hl, hw - 1.2]]) c.fillRect(x, y, 1.4, 1.4); }
+    vRect(0, '#8b8b8b', -hl, -hw, L, w);
+    vRect(2, '#5a5a5a', hl - 3, -hw + .7, 2, w - 1.4);
+    if (blink) for (const [x, y] of [[hl - 1, -hw], [hl - 1, hw - 1.2], [-hl, -hw], [-hl, hw - 1.2]]) vRect(3, '#ff9a00', x, y, 1.4, 1.4);
     return;
   }
+  vRect(0, v.color, -hl, -hw, L, w);
   if (v.type === 'matatu') {
-    c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
     if (v.loud) {
       // nganya: graffiti roof art in two neon colours, a rear spoiler and the Sacco stripe down the sides
       const [a1, a2] = NGANYA_ART[v.id % NGANYA_ART.length];
-      c.fillStyle = a1; c.fillRect(-hl + 2, -hw + 1.1, L - 6, w - 2.2);
-      c.fillStyle = a2;
-      for (let x = -hl + 3; x < hl - 5; x += 3.2) { c.beginPath(); c.moveTo(x, hw - 1.1); c.lineTo(x + 1.4, hw - 1.1); c.lineTo(x + 2.6, -hw + 1.1); c.lineTo(x + 1.2, -hw + 1.1); c.fill(); }
-      c.fillStyle = v.stripe; c.fillRect(-hl, -hw, L, .9); c.fillRect(-hl, hw - .9, L, .9);
-      c.fillStyle = '#0d0d12'; c.fillRect(-hl - .9, -hw - .4, 1.3, w + .8);
+      vRect(1, a1, -hl + 2, -hw + 1.1, L - 6, w - 2.2);
+      for (let x = -hl + 3; x < hl - 5; x += 3.2) vQuad(2, a2, x, hw - 1.1, x + 1.4, hw - 1.1, x + 2.6, -hw + 1.1, x + 1.2, -hw + 1.1);
+      vRect(2, v.stripe, -hl, -hw, L, .9); vRect(2, v.stripe, -hl, hw - .9, L, .9);
+      vRect(2, '#0d0d12', -hl - .9, -hw - .4, 1.3, w + .8);
     } else {
       // a plain 14-seater: Sacco stripe and a roof rack
-      c.fillStyle = v.stripe; c.fillRect(-hl + 1, -.8, L - 2, 1.6); c.fillRect(-hl, -hw, L, .9); c.fillRect(-hl, hw - .9, L, .9);
-      c.strokeStyle = 'rgba(15,15,20,.55)'; c.lineWidth = .45;
-      c.strokeRect(-hl + 2, -hw + 1.5, L * .55, w - 3);
-      for (let x = -hl + 4; x < -hl + 2 + L * .55; x += 2.2) { c.beginPath(); c.moveTo(x, -hw + 1.5); c.lineTo(x, hw - 1.5); c.stroke(); }
+      vRect(1, v.stripe, -hl + 1, -.8, L - 2, 1.6); vRect(1, v.stripe, -hl, -hw, L, .9); vRect(1, v.stripe, -hl, hw - .9, L, .9);
+      const rx = -hl + 2, ry = -hw + 1.5, rw = L * .55, rh = w - 3;
+      vLine(rx, ry, rx + rw, ry); vLine(rx + rw, ry, rx + rw, ry + rh); vLine(rx + rw, ry + rh, rx, ry + rh); vLine(rx, ry + rh, rx, ry);
+      for (let x = -hl + 4; x < -hl + 2 + L * .55; x += 2.2) vLine(x, -hw + 1.5, x, hw - 1.5);
     }
-    c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .8, 2.3, w - 1.6); c.fillRect(-hl + .4, -hw + 1.2, 1, w - 2.4);
-    if (v.dwell > 0 && blink) { c.fillStyle = '#ffb000'; c.fillRect(hl - 2, -hw - 1.3, 2, 1.3); c.fillRect(-hl, -hw - 1.3, 2, 1.3); }
-    if (v.dwell > 0) {
-      c.fillStyle = v.sacco.sw;
-      for (let i = 0; i < 2; i++) { c.beginPath(); c.arc(-hl + 4 + i * 6, -hw - 3.4, 1.3, 0, Math.PI * 2); c.fill(); }
-    }
-    if (v.pulled > 0 && blink) { c.fillStyle = '#ffb000'; c.fillRect(-hl, -hw, 1.4, 1.4); c.fillRect(hl - 1.4, -hw, 1.4, 1.4); }
+    vRect(2, '#15161c', hl - 3, -hw + .8, 2.3, w - 1.6); vRect(2, '#15161c', -hl + .4, -hw + 1.2, 1, w - 2.4);
+    if (v.dwell > 0 && blink) { vRect(3, '#ffb000', hl - 2, -hw - 1.3, 2, 1.3); vRect(3, '#ffb000', -hl, -hw - 1.3, 2, 1.3); }
+    if (v.dwell > 0) for (let i = 0; i < 2; i++) vDot(3, v.sacco.sw, -hl + 4 + i * 6, -hw - 3.4, 1.3);
+    if (v.pulled > 0 && blink) { vRect(3, '#ffb000', -hl, -hw, 1.4, 1.4); vRect(3, '#ffb000', hl - 1.4, -hw, 1.4, 1.4); }
     return;
   }
   if (v.type === 'kanjo') {
-    c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
-    c.fillStyle = v.stripe; c.fillRect(-hl, -.9, L, 1.8);
-    c.fillStyle = '#1b1c22'; c.fillRect(hl - 3.2, -hw + .7, 2.2, w - 1.4);
-    if (v.target || v.busy) {
-      c.fillStyle = blink ? '#ff2a2a' : '#2a6bff'; c.fillRect(-1, -hw + .6, 2, hw - .6);
-      c.fillStyle = blink ? '#2a6bff' : '#ff2a2a'; c.fillRect(-1, 0, 2, hw - .6);
-    }
+    vRect(1, v.stripe, -hl, -.9, L, 1.8);
+    vRect(2, '#1b1c22', hl - 3.2, -hw + .7, 2.2, w - 1.4);
+    if (v.target || v.busy) { vRect(3, blink ? '#ff2a2a' : '#2a6bff', -1, -hw + .6, 2, hw - .6); vRect(3, blink ? '#2a6bff' : '#ff2a2a', -1, 0, 2, hw - .6); }
     return;
   }
-  c.fillStyle = v.color; c.fillRect(-hl, -hw, L, w);
-  c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(-hl + 2.5, -hw + .9, L - 5, w - 1.8);
-  c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .7, 2, w - 1.4);
+  vRect(1, 'rgba(0,0,0,.18)', -hl + 2.5, -hw + .9, L - 5, w - 1.8);
+  vRect(2, '#15161c', hl - 3, -hw + .7, 2, w - 1.4);
+}
+function drawVehicles(c, list, k, blink) {
+  for (const m of vLayers) for (const e of m.values()) { e.q.length = 0; e.d.length = 0; }
+  rackLines.length = 0;
+  for (const v of list) addVehicle(v, blink);
+  c.setTransform(k, 0, 0, k, 0, 0);
+  vLayers.forEach((m, layer) => {
+    for (const [col, e] of m) {
+      if (!e.q.length && !e.d.length) continue;
+      c.fillStyle = col; c.beginPath();
+      const q = e.q, d = e.d;
+      for (let i = 0; i < q.length; i += 8) { c.moveTo(q[i], q[i + 1]); c.lineTo(q[i + 2], q[i + 3]); c.lineTo(q[i + 4], q[i + 5]); c.lineTo(q[i + 6], q[i + 7]); c.closePath(); }
+      for (let i = 0; i < d.length; i += 3) { c.moveTo(d[i] + d[i + 2], d[i + 1]); c.arc(d[i], d[i + 1], d[i + 2], 0, Math.PI * 2); }
+      c.fill();
+    }
+    if (layer === 1 && rackLines.length) {
+      c.strokeStyle = 'rgba(15,15,20,.55)'; c.lineWidth = .45; c.beginPath();
+      for (let i = 0; i < rackLines.length; i += 4) { c.moveTo(rackLines[i], rackLines[i + 1]); c.lineTo(rackLines[i + 2], rackLines[i + 3]); }
+      c.stroke();
+    }
+  });
 }
 // a long green bus with a bend in the middle; how full it is shows through the roof
 function drawBrtBus(c, b, k, blink) {
@@ -3216,9 +3247,8 @@ function drawXway(c, k, blink) {
   for (const d of xway.cars) {
     const v = d.v;
     v.gx = XWAY_X + d.dir * 4.5; v.gy = d.y - d.dir * v.len / 2; v.ga = d.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-    drawVehicle(c, v, k, blink);
   }
-  c.setTransform(k, 0, 0, k, 0, 0);
+  drawVehicles(c, xway.cars.map(d => d.v), k, blink);
 }
 // footbridges span the road above the traffic, with the people crossing them on top
 function drawBridges(c) {
