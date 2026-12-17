@@ -232,6 +232,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
           <button data-tool="bridge" aria-pressed="false">Footbridge</button>
           <button data-tool="lights" aria-pressed="false">Light timing</button>
           <button data-tool="terminus" aria-pressed="false">Move stage</button>
+          <button data-tool="brt" aria-pressed="false">BRT line</button>
         </div>
         <div class="mini"><button id="shareBtn">Copy link to this city</button></div>
         <p class="muted" style="margin-top:6px">The link remembers your roads, traffic, fuel price, events and the time of day.</p>
@@ -361,7 +362,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  each way and a speed bonus. A road can be one way (rd.ow, the junction traffic heads to) or a
                  matatu lane (rd.bus) or have a footbridge (rd.bridge); a junction's lights can favour one
                  direction (n.lt, see SPLIT). Stages keep one queue per route; `waiting` is their total. The
-                 stages in town can move out to a terminus at the edge (moveStage, st.out).
+                 stages in town can move out to a terminus at the edge (moveStage, st.out). Moi Avenue (rd.moi) can
+                 become the BRT line (brt.on).
                  saveLayout()/loadLayout() keep the player's city in the URL hash. PLACE names the closest stage
                  or landmark to each junction for the traffic alerts.
   state          Everything that changes: tick count T, vehicles, pedestrians, events (ev), slider values (sl),
@@ -376,6 +378,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  same way, so drivers keep to a side and overtake (changeSide). Matatus dwell at stages
                  (beginDwell / dwellStep) and leave town at their route's exit (leaveTown).
   kanjo          Patrols chase wanted matatus and pull them over.
+  BRT            setBrt() opens or closes the line. The buses aren't vehicles: brtStep() moves each one along
+                 Moi Avenue, brtDwell() loads it at the stages, and brtTick() holds the cross streets for it.
   pedestrians    Sidewalk walking with a next-hop table, stage queueing and jaywalking obstacles.
   populations    Spawning and despawning towards slider targets, the city fare, Sacco pricing, traffic flow.
   surprises      VIP motorcades, maandamano marches and flooded drains (free city only, never in a seeded run),
@@ -427,6 +431,8 @@ const STAGE_DEFS = [['Kencom', 2, 1, 'Fig Tree', 2, 0], ['Ambassadeur', 2, 2, 'B
   ['Railways', 3, 4], ['Machakos', 6, 3]];
 // fewer people walk out to a terminus than to a stage in town; the rest take a boda or stay home
 const TERMINUS_RIDERS = .7;
+// the BRT line runs the length of Moi Avenue: how many buses, how many people each takes, and how they drive
+const BRT_COL = 2, BRT_BUSES = 4, BRT_CAP = 90, BRT_LEN = 24, BRT_W = 7, BRT_SPEED = 1.5, BRT_ACC = .03;
 // named junctions for the map and the traffic alerts; on a 7 × 5 grid these are approximate
 const LANDMARK_DEFS = [['University Way roundabout', 0, 0], ['Kenyatta Avenue roundabout', 0, 1], ['Haile Selassie roundabout', 0, 4],
   ['Sarova Stanley', 1, 1], ['Globe Roundabout', 2, 0], ['Koja', 3, 1], ['Archives', 3, 2], ['Tea Room', 3, 3]];
@@ -483,7 +489,7 @@ const nodes = [];
 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
   nodes.push({ id: r * COLS + c, c, r, x: X0 + c * GX, y: Y0 + r * GY, roads: [], inL: [], outL: [], signal: false,
     offset: (R() * CYCLE) | 0, manual: 'H', switchT: -9999, lastGo: -9999, lastGoLane: -1, streak: 0, stage: null,
-    landmark: null, flood: 0, vipHold: false, lt: 0, pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
+    landmark: null, flood: 0, vipHold: false, brtHold: false, lt: 0, pad: c === 0 ? WPAD : PAD }); // junctions on the highway are bigger
 const nid = (c, r) => r * COLS + c;
 const roads = [], lanes = [], roadMap = new Map();
 const rkey = (a, b) => a < b ? a * 100 + b : b * 100 + a;
@@ -496,7 +502,9 @@ function addRoad(a, b) {
   const name = diag ? 'the new bypass' : A.r === B.r ? H_NAMES[A.r] : V_NAMES[A.c];
   // Uhuru Highway is a dual carriageway: two lanes each way
   const wide = !diag && A.c === 0 && B.c === 0;
-  rd = { id: roads.length, a, b, name, diag, wide, rh: wide ? 2 * RH : RH, open: true, march: false, ow: -1, bus: false, bridge: false, lanes: [] };
+  // moi: part of Moi Avenue, which becomes the BRT line while brt.on
+  const moi = !diag && A.c === BRT_COL && B.c === BRT_COL;
+  rd = { id: roads.length, a, b, name, diag, wide, moi, rh: wide ? 2 * RH : RH, open: true, march: false, ow: -1, bus: false, bridge: false, lanes: [] };
   roads.push(rd); roadMap.set(k, rd); A.roads.push(rd); B.roads.push(rd);
   if (wide) rd.lanes.push(makeLane(rd, a, b, RH * 1.5), makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH * 1.5), makeLane(rd, b, a, RH / 2));
   else rd.lanes.push(makeLane(rd, a, b, RH / 2), makeLane(rd, b, a, RH / 2));
@@ -529,8 +537,9 @@ const ORIGINAL = new Set(roadMap.keys());
 // s a fare fixed by hand (sacco.fare), e events (r rain, o power cut, n no kanjo, h rush hour, w fare war,
 // q no surprises), t the clock in minutes ('p' on the end if it's paused; only written by "Copy link"),
 // o one-way roads (written the way traffic goes), m matatu lanes, x footbridges, l light timing (junction.1 for a
-// longer east–west green, junction.2 for north–south), g stages moved out to their terminus (by index)
-// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&x=22-23&l=9.2&g=0,2&p=40.40.45.160.3.4&e=r&t=1050
+// longer east–west green, junction.2 for north–south), g stages moved out to their terminus (by index), r=1 the
+// BRT line on Moi Avenue
+// e.g. #b=3-4,8-16&c=5-6&o=9-2&m=16-23&x=22-23&l=9.2&g=0,2&r=1&p=40.40.45.160.3.4&e=r&t=1050
 const DEFAULT_SL = { matatu: 26, boda: 40, car: 45, ped: 160, kanjo: 3, jay: 2, fuel: 180 };
 const POP_KEYS = ['matatu', 'boda', 'car', 'ped', 'kanjo', 'jay'];
 function saveLayout(withClock) {
@@ -553,6 +562,7 @@ function saveLayout(withClock) {
   if (x.length) parts.push('x=' + x.join(','));
   if (l.length) parts.push('l=' + l.join(','));
   if (g.length) parts.push('g=' + g.join(','));
+  if (brt.on) parts.push('r=1');
   if (POP_KEYS.some(k => s.sl[k] !== DEFAULT_SL[k])) parts.push('p=' + POP_KEYS.map(k => s.sl[k]).join('.'));
   if (s.sl.fuel !== DEFAULT_SL.fuel) parts.push('f=' + s.sl.fuel);
   if (s.manualSacco >= 0) parts.push(`s=${s.manualSacco}.${s.manualFare}`);
@@ -586,6 +596,8 @@ function loadLayout() {
       }
     } else if (k === 'g') {
       for (const i of v.split(',').map(Number)) if (stages[i] && stages[i].term) moveStage(stages[i], true);
+    } else if (k === 'r') {
+      if (v === '1') setBrt(true);
     } else if (k === 'p') {
       v.split('.').forEach((x, i) => { if (POP_KEYS[i] && x !== '' && isFinite(x)) setSlider(POP_KEYS[i], +x); });
     } else if (k === 'f' && isFinite(v)) setSlider('fuel', +v);
@@ -680,6 +692,7 @@ let clockMin = 7 * 60, timePaused = false, clockRate = 1;
 let fareWarT = 0, manualSacco = -1, manualFare = 50;
 let moment = { text: '', until: 0, at: 0 };
 const transfers = [];
+const brt = { on: false, buses: [] };
 const cop = { on: false, over: false, t: 0, score: 0, low: 0, level: 0, best: 0, carried0: 0, jam: new Float64Array(N), flows: [] };
 try { cop.best = +localStorage.getItem('tao-cop-best') || 0; } catch (e) { cop.best = 0; }
 
@@ -742,10 +755,12 @@ function fmtClock(m) {
 }
 
 // ---------- routing ----------
-// a one-way road only takes traffic towards rd.ow; a matatu lane (rd.bus) is for matatus and kanjo
+// a one-way road only takes traffic towards rd.ow; a matatu lane (rd.bus) is for matatus and kanjo; the BRT line
+// is for nobody but the BRT buses, which drive themselves (brtStep)
 const wrongWay = ln => ln.road.ow >= 0 && ln.to !== ln.road.ow;
 const busOk = v => v.type === 'matatu' || v.type === 'kanjo';
-const usable = (ln, mat) => ln.road.open && !ln.vip && !wrongWay(ln) && (mat || !ln.road.bus);
+const onBrt = rd => brt.on && rd.moi;
+const usable = (ln, mat) => ln.road.open && !ln.vip && !wrongWay(ln) && (mat || !ln.road.bus) && !onBrt(ln.road);
 // dist is for everyone; distM is for matatus and kanjo, who can use the matatu lanes too
 const dist = new Float64Array(N * N), distM = new Float64Array(N * N);
 const distFor = v => busOk(v) ? distM : dist;
@@ -998,6 +1013,8 @@ function markWanted(v, reason) {
 const SPLIT = [190, 280, 100];
 function isGreen(nd, g) {
   if (cop.on) return nd.manual === g && T - nd.switchT > 35;
+  // on the BRT line only the buses go north–south, and they get the lights when they come (brtHold)
+  if (brt.on && nd.c === BRT_COL) return g === 'H';
   const ph = (T + nd.offset) % CYCLE, h = SPLIT[nd.lt];
   return g === 'H' ? ph < h : ph >= h + 20 && ph < 400;
 }
@@ -1074,13 +1091,13 @@ function stepVehicle(v, ln, i) {
         const busy = T - nd.lastGo < 45 && (nd.lastGoLane !== ln.id || nd.streak >= 3);
         if (busy) lim = Math.min(lim, stopAt(dl - 1.5));
       }
-    } else if (!v.runRed && !isGreen(nd, ln.group) && !(dl < v.v * 5 && v.v > .7)) {
+    } else if (!v.runRed && !onBrt(ln.road) && !isGreen(nd, ln.group) && !(dl < v.v * 5 && v.v > .7)) { // anyone left on the BRT line just gets off it
       lim = Math.min(lim, stopAt(dl - 1.5));
     }
   }
   if (!boda && dl < 8 && junctionBlocked(nd, ln)) lim = Math.min(lim, stopAt(dl - 1.5));
-  // police hold the cross streets while the motorcade goes through
-  if (nd.vipHold && dl < 10) lim = Math.min(lim, stopAt(dl - 1.5));
+  // police hold the cross streets while the motorcade goes through, and the lights hold them for a BRT bus
+  if ((nd.vipHold || nd.brtHold) && dl < 10) lim = Math.min(lim, stopAt(dl - 1.5));
   if (v.next && v.next.vip) {
     if (dl < 40) v.next = chooseNext(v);
     if (v.next && v.next.vip) lim = Math.min(lim, stopAt(dl - 1.5));
@@ -1229,6 +1246,101 @@ function pullOver(k, m) {
 }
 const swoop = { place: '', n: 0, t: 0, key: '' };
 let kanjoFury = 0;
+
+// ---------- BRT ----------
+// While brt.on, Moi Avenue is the BRT line and nobody else drives on it. The buses aren't vehicles: each one is a
+// position y (its nose) on the line, heading south (dir 1) or north (dir -1). They shuttle between University Way
+// and Haile Selassie Avenue, load at every stage on the line, drop everyone at the end and turn round. Cross traffic
+// waits for a bus going through a junction (brtHold). Nothing here uses R(), so a seeded run stays the same.
+const BRT_IDS = Array.from({ length: ROWS }, (_, r) => nid(BRT_COL, r)), BRT_IDS_N = [...BRT_IDS].reverse();
+const BRT_X = nodes[BRT_IDS[0]].x;
+const BRT_LANES = lanes.filter(l => l.road.moi);
+const brtEnd = (b, n) => n.id === (b.dir > 0 ? BRT_IDS[ROWS - 1] : BRT_IDS[0]);
+// a bus stops at the end of the line and at every stage, once each time it comes past
+const brtStopsAt = (b, n) => (brtEnd(b, n) || !!n.stage) && b.at !== n.id;
+function setBrt(on) {
+  if (on === brt.on) return;
+  brt.on = on;
+  for (const b of brt.buses) stats.carried += b.pax;
+  brt.buses = [];
+  for (const id of BRT_IDS) nodes[id].brtHold = false;
+  if (!on) return;
+  for (const rd of roads) if (rd.moi) { rd.open = true; rd.ow = -1; rd.bus = false; }
+  // anyone already on Moi Avenue drives off it: a breakdown is towed, and a matatu loading there leaves with what it has
+  for (const ln of BRT_LANES) for (const v of ln.veh) {
+    if (v.dead) continue;
+    if (v.broken && !isPlayer(v)) removeVehicle(v, 'It was towed off the BRT line.');
+    else if (v.route && (v.dwell || !v.served)) { v.dwell = 0; v.served = true; }
+  }
+  // spread out along the line, half each way
+  for (let i = 0; i < BRT_BUSES; i++) {
+    const dir = i % 2 ? -1 : 1, r = dir > 0 ? i : ROWS - 1 - i;
+    brt.buses.push({ y: Y0 + GY * (r + .5) + dir * BRT_LEN / 2, dir, v: 0, pax: 0, dwell: 0, at: -1 });
+  }
+}
+// a vehicle is still crossing the junction box
+function boxBusy(n) {
+  for (const o of n.outL) for (const u of o.veh) if (u.s - u.len < 0 && u.prev && u.prev.to === n.id) return true;
+  return false;
+}
+function brtStep(b) {
+  if (b.dwell > 0) { brtDwell(b); return; }
+  const dir = b.dir;
+  let lim = BRT_SPEED * wF;
+  // the next junction the nose hasn't got through yet
+  const n = nodes[(dir > 0 ? BRT_IDS : BRT_IDS_N).find(id => dir * (nodes[id].y - b.y) > -nodes[id].pad)];
+  const ahead = dir * (n.y - b.y) - n.pad;
+  if (brtStopsAt(b, n)) {
+    lim = Math.min(lim, stopAt(ahead - 3));
+    if (ahead < 4 && b.v < .3) {
+      b.v = 0; b.dwell = 1; b.at = n.id;
+      if (brtEnd(b, n)) { stats.carried += b.pax; b.pax = 0; }
+      return;
+    }
+  } else if (ahead > 0 && ahead < 4 && boxBusy(n)) lim = Math.min(lim, stopAt(ahead - 1));
+  // buses ahead, anyone left on the line from before it opened, and people crossing
+  for (const o of brt.buses) if (o !== b && o.dir === dir && dir * (o.y - b.y) > 0) lim = Math.min(lim, follow(dir * (o.y - b.y) - BRT_LEN));
+  for (const ln of BRT_LANES) {
+    if (Math.sign(ln.dy) === dir) for (const u of ln.veh) {
+      const uy = ln.y1 + ln.dy * u.s;
+      if (dir * (uy - b.y) > 0) lim = Math.min(lim, follow(dir * (uy - b.y) - u.len));
+    }
+    for (const p of [...ln.peds, ...ln.crowd]) {
+      const d = dir * (ln.y1 + ln.dy * p - b.y);
+      if (d > -2 && d < 60) lim = Math.min(lim, stopAt(d - 5));
+    }
+  }
+  if (b.v > lim) b.v = lim; else b.v = Math.min(lim, b.v + BRT_ACC);
+  b.y += dir * b.v;
+}
+function brtDwell(b) {
+  const st = nodes[b.at].stage;
+  b.dwell++;
+  // three people get on every few ticks, from the longest queue first
+  if (st && b.dwell % 4 === 0) for (let k = 0; k < 3 && b.pax < BRT_CAP; k++) {
+    let no = null;
+    for (const rt of st.routes) if (st.q[rt.no] >= 1 && (no === null || st.q[rt.no] > st.q[no])) no = rt.no;
+    if (no === null) break;
+    st.q[no]--; st.boarded++; b.pax++;
+  }
+  const empty = !st || st.routes.every(rt => st.q[rt.no] < 1);
+  if ((b.dwell > 90 && (b.pax >= BRT_CAP || empty)) || b.dwell >= 360) {
+    b.dwell = 0;
+    // at the end of the line the bus turns round: its tail becomes its nose
+    if (brtEnd(b, nodes[b.at])) { b.dir = -b.dir; b.y += b.dir * BRT_LEN; }
+  }
+}
+function brtTick() {
+  for (const b of brt.buses) brtStep(b);
+  // hold the cross streets from just before a bus reaches a junction until its tail is out
+  for (const id of BRT_IDS) {
+    const n = nodes[id];
+    n.brtHold = brt.buses.some(b => {
+      const a = b.dir * (n.y - b.y);
+      return !b.dwell && !brtStopsAt(b, n) && a < n.pad + 30 && a > -(n.pad + BRT_LEN);
+    });
+  }
+}
 
 // ---------- pedestrians ----------
 const pedNext = new Int16Array(N * N);
@@ -1439,6 +1551,7 @@ function startMotorcade() {
   if (vip.phase) return;
   const opts = [];
   for (const [kind, i] of ARTERIES) {
+    if (kind === 'v' && i === BRT_COL && brt.on) continue;
     const max = (kind === 'v' ? ROWS : COLS) - 1;
     for (const [a, b] of [[0, max], [max, 0]]) { const ids = straightPath(kind, i, a, b); if (ids) opts.push({ kind, i, ids }); }
   }
@@ -1662,6 +1775,7 @@ function tick() {
     for (let i = 0; i < a.length; i++) stepVehicle(a[i], ln, i);
   }
   for (const v of transfers) doTransfer(v);
+  if (brt.on) brtTick();
   kanjoStep();
   vipTick();
   if (T % 30 === 0) floodTick();
@@ -2005,6 +2119,7 @@ function setCity(levels, clock) {
   for (const s of SACCOS) Object.assign(s, { fare: 60, markup: 0, boarded: 0, offered: 0 });
   for (const n of nodes) { n.offset = (R() * CYCLE) | 0; n.lt = 0; n.lastGo = -9999; n.lastGoLane = -1; n.streak = 0; n.claimT = -1; }
   for (const st of stages) { moveStage(st, false); for (const k in st.q) st.q[k] = 20 / st.routes.length; }
+  setBrt(false);
   fairFare = 60;
   // everything the challenge doesn't set goes back to the defaults, whatever the player had
   for (const [k, v] of Object.entries({ ped: 160, kanjo: 3, jay: 2, fuel: 180, ...levels })) setSlider(k, v);
@@ -2169,6 +2284,26 @@ const SCENARIOS = [
     },
     check(end) { return end ? (this.avg() >= this.goal && this.boarded() >= this.riders ? 'win' : 'lose') : null; },
     result() { return [['Average flow in the middle of town', pct(this.avg())], ['On board', String(this.boarded())]]; } },
+  { id: 'brtline', name: 'BRT on Moi Avenue', limit: 120, warm: 300, seed: 11, tools: ['brt', 'oneway'], goal: .38, wait: 100,
+    brief: 'It’s 7:30am. Moi Avenue is full of private cars, and the crowds at Kencom and Ambassadeur keep growing. Open the BRT line to move them, but every car that used Moi Avenue will have to go another way. Keep fewer than 100 people waiting on Moi Avenue on average and flow above 38% for two minutes. You also have One way, for the streets either side.',
+    setup() {
+      setCity({ car: 150, matatu: 30, boda: 40 }, 450);
+      // Kencom and Ambassadeur, the two stages on Moi Avenue
+      for (const st of stages.slice(0, 2)) { st.mul = 2; for (const k in st.q) st.q[k] = 60 / st.routes.length; }
+      scen.d = { sum: 0, n: 0, qsum: 0 };
+    },
+    // the BRT line, with Kimathi Street one way north and Accra Road one way south to take the cars Moi Avenue carried.
+    // The line on its own gets the queues down but not the flow
+    fix() { setBrt(true); for (let r = 0; r < 4; r++) { if (roadBetween(1, r, 1, r + 1)) oneWay(1, r + 1, 1, r); oneWay(3, r, 3, r + 1); } },
+    waiting() { return Math.round(stages[0].waiting + stages[1].waiting); },
+    tick() { if (scen.t % 30 === 0) { scen.d.sum += flow; scen.d.qsum += this.waiting(); scen.d.n++; } },
+    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+    queue() { return scen.d.n ? Math.round(scen.d.qsum / scen.d.n) : this.waiting(); },
+    status() {
+      return { text: `Average flow ${pct(this.avg())}, aim for ${pct(this.goal)}. ${this.queue()} waiting on Moi Avenue on average, aim for under ${this.wait}.`, meter: Math.min(this.avg() / this.goal, this.wait / Math.max(1, this.queue())) };
+    },
+    check(end) { return end ? (this.avg() >= this.goal && this.queue() < this.wait ? 'win' : 'lose') : null; },
+    result() { return [['Average flow', pct(this.avg())], ['Waiting on Moi Avenue', String(this.queue())]]; } },
 ];
 function startScenario(def) {
   if (cop.on) exitCop();
@@ -2177,7 +2312,7 @@ function startScenario(def) {
   if (!scen.def) {
     // the player’s own city, restored afterwards
     scen.prior = { closed: new Set(roads.filter(rd => !rd.open)), shown: new Set(roads.filter(rd => !rd.hidden)),
-      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus), bridge: roads.map(rd => rd.bridge), lt: nodes.map(n => n.lt), out: stages.map(st => st.out) };
+      ow: roads.map(rd => rd.ow), bus: roads.map(rd => rd.bus), bridge: roads.map(rd => rd.bridge), lt: nodes.map(n => n.lt), out: stages.map(st => st.out), brt: brt.on };
     saveSettings();
   }
   scen.def = def; scen.over = true; scen.d = {};
@@ -2222,12 +2357,14 @@ function exitScenario() {
   restoreSettings(true);
   // roads built during the challenge go away; the player's own come back as they were
   const { closed, shown, ow, bus, bridge, lt, out } = scen.prior;
+  setBrt(false);
   for (const rd of roads) {
     rd.hidden = !shown.has(rd); rd.locked = false; rd.open = !rd.hidden && !closed.has(rd);
     rd.ow = rd.id < ow.length ? ow[rd.id] : -1; rd.bus = !!bus[rd.id]; rd.bridge = !!bridge[rd.id];
   }
   for (const n of nodes) n.lt = lt[n.id];
   stages.forEach((st, i) => moveStage(st, out[i]));
+  setBrt(scen.prior.brt);
   for (const v of vehicles) if (!v.dead && v.lane.road.hidden) removeVehicle(v, 'It left the city.');
   for (const p of peds) if (p.rd && p.rd.hidden) p.dead = true;
   afterTopology();
@@ -2282,7 +2419,7 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0) + (hard ? 3 : 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, towed: 0, jam: new Float64Array(N) };
+      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, brt: 0, towed: 0, jam: new Float64Array(N) };
       this.brief = `${hard ? 'Hard Friday. ' : ''}It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
     },
     // five squares, one for each 24 seconds
@@ -2345,6 +2482,7 @@ function movesText() {
   if (d.bridge) out.push(`${d.bridge} ${d.bridge === 1 ? 'footbridge' : 'footbridges'}`);
   if (d.lights) out.push(`${d.lights} ${d.lights === 1 ? 'light' : 'lights'} retimed`);
   if (d.terminus) out.push(`${d.terminus} ${d.terminus === 1 ? 'stage' : 'stages'} moved out`);
+  if (d.brt) out.push('BRT line opened');
   if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
   return out.join(' · ') || 'No moves';
 }
@@ -2512,6 +2650,13 @@ function renderStatic() {
     g.strokeStyle = P.dark ? 'rgba(196,60,44,.42)' : 'rgba(196,60,44,.5)'; g.lineWidth = 2 * rd.rh;
     g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
   }
+  // the BRT line is painted green
+  for (const rd of roads) {
+    if (!onBrt(rd)) continue;
+    const A = nodes[rd.a], B = nodes[rd.b];
+    g.strokeStyle = P.dark ? 'rgba(22,150,104,.42)' : 'rgba(22,150,104,.5)'; g.lineWidth = 2 * rd.rh;
+    g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
+  }
   g.fillStyle = P.pad;
   for (const n of nodes) if (n.roads.some(r => !r.hidden)) g.fillRect(n.x - n.pad, n.y - n.pad, 2 * n.pad, 2 * n.pad);
   // markings run from pad edge to pad edge; nx, ny is the road's left-hand normal
@@ -2529,6 +2674,7 @@ function renderStatic() {
       marking(rd, 1, P.line, .9, []); marking(rd, -1, P.line, .9, []);
       marking(rd, RH, 'rgba(255,255,255,.55)', .8, [5, 6]); marking(rd, -RH, 'rgba(255,255,255,.55)', .8, [5, 6]);
     } else if (rd.ow >= 0) marking(rd, 0, 'rgba(255,255,255,.55)', .8, [5, 6]);
+    else if (onBrt(rd)) marking(rd, 0, 'rgba(255,255,255,.7)', 1, []);
     else marking(rd, 0, P.line, 1.1, [6, 5]);
   }
   g.setLineDash([]);
@@ -2551,6 +2697,26 @@ function renderStatic() {
       if (ang > Math.PI / 2 + .01 || ang < -Math.PI / 2 + .01) ang += Math.PI;
       g.save(); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2); g.rotate(ang);
       g.font = `800 6.5px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText(tr('MATATU ONLY'), 0, .5);
+      g.restore();
+    }
+  }
+  // BRT stations: a platform on the kerb where the buses stop, and the line's name down the road
+  if (brt.on) {
+    g.fillStyle = P.dark ? '#2fbf8a' : '#13865d';
+    for (const id of BRT_IDS) {
+      const n = nodes[id];
+      for (const dir of [1, -1]) {
+        const r = n.r - dir;
+        if (r < 0 || r >= ROWS || (!n.stage && n.r !== 0 && n.r !== ROWS - 1)) continue;
+        const y = n.y - dir * (n.pad + 3);
+        g.fillRect(BRT_X + dir * (RH + 1) - 1.5, Math.min(y, y - dir * BRT_LEN), 3, BRT_LEN);
+      }
+    }
+    for (const rd of roads) {
+      if (!onBrt(rd)) continue;
+      const A = nodes[rd.a], B = nodes[rd.b];
+      g.save(); g.translate((A.x + B.x) / 2, (A.y + B.y) / 2); g.rotate(-Math.PI / 2);
+      g.font = `800 6.5px ${FONT}`; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('BRT', 0, .5);
       g.restore();
     }
   }
@@ -2689,6 +2855,7 @@ function draw() {
   // vehicles
   for (const v of vehicles) { if (!v.dead) { vGeom(v); drawVehicle(c, v, k, blink); } }
   if (vip.phase === 'run') drawConvoy(c, k, blink);
+  for (const b of brt.buses) drawBrtBus(c, b, k, blink);
   c.setTransform(k, 0, 0, k, 0, 0);
   drawBridges(c);
   // the march
@@ -2920,6 +3087,17 @@ function drawVehicle(c, v, k, blink) {
   c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(-hl + 2.5, -hw + .9, L - 5, w - 1.8);
   c.fillStyle = '#15161c'; c.fillRect(hl - 3, -hw + .7, 2, w - 1.4);
 }
+// a long green bus with a bend in the middle; how full it is shows through the roof
+function drawBrtBus(c, b, k, blink) {
+  const a = b.dir > 0 ? Math.PI / 2 : -Math.PI / 2, x = BRT_X + b.dir * RH / 2, y = b.y - b.dir * BRT_LEN / 2;
+  c.setTransform(0, Math.sin(a) * k, -Math.sin(a) * k, 0, x * k, y * k);
+  const hl = BRT_LEN / 2, hw = BRT_W / 2;
+  c.fillStyle = '#138a5e'; c.fillRect(-hl, -hw, BRT_LEN, BRT_W);
+  c.fillStyle = '#f2c230'; c.fillRect(-hl + 1, -hw + 1, (BRT_LEN - 2) * b.pax / BRT_CAP, BRT_W - 2);
+  c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(-hl, -hw, BRT_LEN, .8); c.fillRect(-hl, hw - .8, BRT_LEN, .8);
+  c.fillStyle = '#0d0d12'; c.fillRect(-.5, -hw, 1, BRT_W); c.fillRect(hl - 2.6, -hw + .8, 2, BRT_W - 1.6);
+  if (b.dwell > 0 && blink) { c.fillStyle = '#ffb000'; c.fillRect(-hl + 3, -hw - 1.2, 3, 1.2); c.fillRect(3, -hw - 1.2, 3, 1.2); }
+}
 // footbridges span the road above the traffic, with the people crossing them on top
 function drawBridges(c) {
   for (const rd of roads) {
@@ -3015,13 +3193,16 @@ function handleTap(x, y, slop = 1) {
   if (tool === 'follow') {
     let best = null, bd = 16 * slop;
     for (const v of vehicles) { if (v.dead) continue; const d = Math.hypot(v.gx - x, v.gy - y); if (d < bd) { bd = d; best = v; } }
-    if (best) { selected = best; selGoneMsg = ''; if (phoneTabs()) showTab('watch'); } else flashHint('No vehicle there. Tap right on top of one.');
+    const bus = !best && brt.buses.find(b => Math.abs(BRT_X + b.dir * RH / 2 - x) < 8 * slop && b.dir * (b.y - y) > -6 * slop && b.dir * (b.y - y) < BRT_LEN + 6 * slop);
+    if (best) { selected = best; selGoneMsg = ''; if (phoneTabs()) showTab('watch'); }
+    else if (bus) flashHint(`BRT bus to ${bus.dir > 0 ? 'Haile Selassie Avenue' : 'University Way'}: ${bus.pax} of ${BRT_CAP} on board.`);
+    else flashHint('No vehicle there. Tap right on top of one.');
     updateFollow();
   } else if (tool === 'break') {
     for (const v of vehicles) if (v.broken && !v.dead && Math.hypot(v.gx - x, v.gy - y) < 14 * slop) { removeVehicle(v, 'It was towed away.'); countMove('towed'); log(`Tow truck cleared a breakdown on ${v.lane.road.name} near ${placeNear(v.lane.to)}.`, 'crash'); flashHint('Towed away.'); return; }
     let bl = null, bd = 10 * slop, bt = 0;
     for (const ln of lanes) {
-      if (!ln.road.open || wrongWay(ln)) continue;
+      if (!ln.road.open || wrongWay(ln) || onBrt(ln.road)) continue;
       const [d, t] = distSeg(x, y, ln.x1, ln.y1, ln.x2, ln.y2);
       if (d < bd) { bd = d; bl = ln; bt = t; }
     }
@@ -3063,6 +3244,15 @@ function handleTap(x, y, slop = 1) {
     if (st.out) countMove('terminus');
     say(st.out ? `${st.home} has moved out to ${st.term}. Matatus load there now, and riders walk out to meet them.`
       : `${st.term} is closed. Matatus are back at ${st.home}.`);
+  } else if (tool === 'brt') {
+    const rd = roadAt(x, y, slop);
+    if (!rd || !rd.moi) { flashHint('Tap Moi Avenue. The BRT line runs the whole length of it.'); return; }
+    if (!brt.on && roads.some(r => r.moi && r.locked)) { flashHint('There are roadworks on Moi Avenue, so the BRT line can’t open.'); return; }
+    setBrt(!brt.on);
+    afterTopology();
+    if (brt.on) countMove('brt');
+    say(brt.on ? 'The BRT line on Moi Avenue is open. Only the buses use it, and cross traffic waits for them at the junctions.'
+      : 'The BRT line has closed. Moi Avenue is open to everyone again.');
   } else if (tool === 'bridge') {
     const rd = roadAt(x, y, slop);
     if (!rd) { flashHint('Tap the middle of a road, between two junctions.'); return; }
@@ -3076,6 +3266,7 @@ function handleTap(x, y, slop = 1) {
     const best = roadAt(x, y, slop);
     if (!best) { flashHint('Tap the middle of a road, between two junctions.'); return; }
     if (best.locked) { flashHint('Those are roadworks. They stay closed for this challenge.'); return; }
+    if (onBrt(best)) { flashHint('Moi Avenue is the BRT line. Tap it with BRT line to give it back to everyone first.'); return; }
     if (tool === 'close') {
       best.open = !best.open;
       afterTopology();
@@ -3159,7 +3350,7 @@ const SW = new Map(Object.entries({
   'Jam buster': 'Vunja jam', 'Rainy rush, Moi Avenue closed': 'Mvua na msongamano, Moi Avenue imefungwa', 'Sacco boss': 'Bosi wa Sacco',
   'Clear Kencom by 8am': 'Safisha Kencom kabla ya saa mbili', 'Roadworks at Railways': 'Ujenzi Railways', 'Tow trucks on strike': 'Magari ya kuvuta yamegoma',
   'Matatus first': 'Matatu kwanza', 'After the rally': 'Baada ya mkutano', 'Lights the wrong way': 'Taa zimepangwa vibaya',
-  'Matatu ban': 'Marufuku ya matatu',
+  'Matatu ban': 'Marufuku ya matatu', 'BRT on Moi Avenue': 'BRT kwenye Moi Avenue',
   'A flood of cars and ten breakdowns have locked up the CBD. Get traffic flow above 55% and hold it there for 8 seconds, within 90 seconds. Tap breakdowns to tow them, and build or close roads. You can’t change how much traffic there is.':
     'Mafuriko ya magari na magari kumi yaliyoharibika yamefunga CBD. Panda mtiririko juu ya 55% na uudumishe kwa sekunde 8, ndani ya sekunde 90. Gusa magari yaliyoharibika uyavute, na ujenge au ufunge barabara. Huwezi kubadilisha idadi ya magari.',
   'It’s 5:30pm, it’s pouring, and Moi Avenue is shut from Kenyatta Avenue to Ronald Ngala Street. The diversions on Kimathi Street and Accra Road are full of breakdowns. Keep average flow above 60% for two minutes. Tow, build bypasses and close roads.':
@@ -3180,8 +3371,10 @@ const SW = new Map(Object.entries({
     'Ni 5:30pm. Ujenzi umefunga kila barabara inayovuka Moi Avenue na Accra Road isipokuwa Kenyatta Avenue, kwa hivyo kila anayevuka mji lazima aitumie, na mtu fulani City Hall amebadilisha muda wa taa zake. Dumisha wastani wa mtiririko juu ya 40% kwa dakika mbili, ukitumia Muda wa taa.',
   'It’s 7:30am, and City Hall has had enough: matatus loading at Kencom, Ambassadeur and Odeon have the middle of town at a standstill. Move stages out to termini at the edge of town. Keep average flow in the middle of town above 45% for two minutes and still put 950 people on board. Move too many and riders won’t walk that far.':
     'Ni saa moja na nusu asubuhi, na City Hall imechoka: matatu zinazopakia Kencom, Ambassadeur na Odeon zimesimamisha katikati ya mji. Hamisha stage hadi vituo vya mwisho pembeni mwa mji. Dumisha wastani wa mtiririko katikati ya mji juu ya 45% kwa dakika mbili na bado upakie abiria 950. Ukihamisha nyingi mno, abiria hawatatembea mbali hivyo.',
+  'It’s 7:30am. Moi Avenue is full of private cars, and the crowds at Kencom and Ambassadeur keep growing. Open the BRT line to move them, but every car that used Moi Avenue will have to go another way. Keep fewer than 100 people waiting on Moi Avenue on average and flow above 38% for two minutes. You also have One way, for the streets either side.':
+    'Ni saa moja na nusu asubuhi. Moi Avenue imejaa magari binafsi, na umati Kencom na Ambassadeur unazidi kukua. Fungua njia ya BRT uwasafirishe, lakini kila gari lililotumia Moi Avenue litalazimika kupita njia nyingine. Dumisha wastani wa watu chini ya 100 wanaosubiri Moi Avenue na mtiririko juu ya 38% kwa dakika mbili. Una pia Njia moja, kwa barabara za pande zote mbili.',
   'Flow at the end': 'Mtiririko mwishoni', 'Average flow': 'Wastani wa mtiririko', 'Kencom queue': 'Foleni ya Kencom', 'Route 111 queue': 'Foleni ya route 111',
-  'On board': 'Abiria ndani', 'Average flow in the middle of town': 'Wastani wa mtiririko katikati ya mji', 'Average flow around Kencom and Koja': 'Wastani wa mtiririko karibu na Kencom na Koja',
+  'On board': 'Abiria ndani', 'Waiting on Moi Avenue': 'Wanaosubiri Moi Avenue', 'Average flow in the middle of town': 'Wastani wa mtiririko katikati ya mji', 'Average flow around Kencom and Koja': 'Wastani wa mtiririko karibu na Kencom na Koja',
   'You did it': 'Umeweza', 'Not this time': 'Si safari hii', 'The city won this round. Try a different approach.': 'Jiji limeshinda raundi hii. Jaribu mbinu nyingine.',
   'Time': 'Muda', 'Try again': 'Jaribu tena', ' · done': ' · imekamilika',
   // daily jam
@@ -3225,6 +3418,15 @@ const SW = new Map(Object.entries({
     'Gusa stage ya mjini uihamishe hadi kituo cha mwisho pembeni, ili matatu ziache kupakia CBD. Abiria watatembea mbali zaidi, na wengine hawatajisumbua. Gusa tena uirudishe.',
   'Tap Kencom, Ambassadeur or Odeon. Railways and Machakos are already at the edge of town.': 'Gusa Kencom, Ambassadeur au Odeon. Railways na Machakos tayari ziko pembeni mwa mji.',
   'Move stage': 'Hamisha stage',
+  'Tap Moi Avenue to turn it into a BRT line: big buses on their own road, loading at Kencom and Ambassadeur. Nobody else can drive on it. Tap it again to give it back.':
+    'Gusa Moi Avenue uigeuze njia ya BRT: mabasi makubwa kwenye barabara yao wenyewe, yakipakia Kencom na Ambassadeur. Hakuna mwingine anayeweza kuendesha humo. Gusa tena uirudishe.',
+  'Tap Moi Avenue. The BRT line runs the whole length of it.': 'Gusa Moi Avenue. Njia ya BRT inapita urefu wake wote.',
+  'There are roadworks on Moi Avenue, so the BRT line can’t open.': 'Kuna ujenzi Moi Avenue, kwa hivyo njia ya BRT haiwezi kufunguliwa.',
+  'Moi Avenue is the BRT line. Tap it with BRT line to give it back to everyone first.': 'Moi Avenue ni njia ya BRT. Igusa kwa Njia ya BRT uirudishe kwa wote kwanza.',
+  'The BRT line on Moi Avenue is open. Only the buses use it, and cross traffic waits for them at the junctions.':
+    'Njia ya BRT kwenye Moi Avenue imefunguliwa. Mabasi pekee yanaitumia, na magari yanayovuka yanayasubiri kwenye makutano.',
+  'The BRT line has closed. Moi Avenue is open to everyone again.': 'Njia ya BRT imefungwa. Moi Avenue iko wazi kwa wote tena.',
+  'BRT line': 'Njia ya BRT', 'BRT line opened': 'njia ya BRT imefunguliwa', 'It was towed off the BRT line.': 'Imevutwa kutoka njia ya BRT.',
   // the follow card
   'Broken down, hazards on': 'Imeharibika, taa za hatari zinawaka', 'Pulled over by kanjo': 'Imesimamishwa na kanjo', 'Booking a matatu crew': 'Inaandika dereva na makanga',
   'Full, about to leave': 'Imejaa, inakaribia kuondoka', 'Stopped': 'Imesimama', 'Tap any vehicle on the map to follow it.': 'Gusa gari lolote kwenye ramani ulifuate.',
@@ -3345,6 +3547,8 @@ const SW_P = [
   [/^(.+) has moved out to (.+)\. Matatus load there now, and riders walk out to meet them\.$/, (m, a, b) => `${a} imehamia ${b}. Matatu zinapakia huko sasa, na abiria wanatembea kuzifuata.`],
   [/^(.+) is closed\. Matatus are back at (.+)\.$/, (m, a, b) => `${a} imefungwa. Matatu zimerudi ${b}.`],
   [/^(\d+) stages? moved out$/, (m, n) => `stage ${n} zimehamishwa`],
+  [/^Average flow (\d+%), aim for (\d+%)\. (\d+) waiting on Moi Avenue on average, aim for under (\d+)\.$/, (m, a, b, n, g) => `Wastani wa mtiririko ${a}, lenga ${b}. Wastani wa watu ${n} wanasubiri Moi Avenue, lenga chini ya ${g}.`],
+  [/^BRT bus to (.+): (\d+) of (\d+) on board\.$/, (m, a, n, c) => `Basi la BRT kwenda ${a}: abiria ${n} kati ya ${c}.`],
   [/^Around Kencom and Koja: average flow (\d+%), now (\d+%)\. Keep it above (\d+%)\.$/, (m, a, b, c) => `Karibu na Kencom na Koja: wastani wa mtiririko ${a}, sasa ${b}. Udumishe juu ya ${c}.`],
   [/^(\d+:\d\d) left\.$/, (m, t) => `Zimebaki ${t}.`],
   [/^Challenge: (.+)\.$/, (m, a) => `Changamoto: ${tr(a)}.`], [/^Challenge won: (.+)\.$/, (m, a) => `Umeshinda changamoto: ${tr(a)}.`],
@@ -3607,6 +3811,7 @@ function updateHint() {
     bridge: 'Tap a road to put a footbridge over it, so people cross above the traffic instead of through it. Tap it again to take it down.',
     lights: 'Tap a junction with lights: a longer green east–west, then north–south, then back to even.',
     terminus: 'Tap a stage in town to move it out to a terminus at the edge, so matatus stop loading in the CBD. Riders have to walk further, and some won’t bother. Tap it again to bring it back.',
+    brt: 'Tap Moi Avenue to turn it into a BRT line: big buses on their own road, loading at Kencom and Ambassadeur. Nobody else can drive on it. Tap it again to give it back.',
   }[tool];
   t = tr(t);
   if ($('hint').textContent !== t) $('hint').textContent = t;
