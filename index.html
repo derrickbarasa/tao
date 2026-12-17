@@ -326,6 +326,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         <h2>Drive a matatu</h2>
         <p class="muted">Take the wheel of a nganya for a three-minute shift. Pick your turns, fill up at the stage, leave when you’re ready, and decide whether red lights are for you. Fares in, fuel and kanjo fines out.</p>
         <div class="mini"><button id="driveBtn">Start driving</button><span class="muted" id="driveBest"></span></div>
+        <p class="muted" id="careerText" style="margin-top:8px"></p>
+        <div class="mini"><button id="careerBuy" hidden>Buy your own matatu</button></div>
       </section>
 
       <section class="card" data-tab="play">
@@ -397,6 +399,7 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   cop game       "You are the traffic cop" mode.
   drive          "Drive a matatu": the player's matatu is drive.v (isPlayer()); the vehicle code asks it before
                  leaving a stage, running a red, fleeing or leaving town, and chooseNext keeps the turn they picked.
+                 career keeps savings across shifts: a target paid to the owner, then your own matatu, a nganya, a fleet.
   popup, day     The shared modal and the end-of-day report.
   challenges     SCENARIOS: each has a seed (so every attempt starts from the same city), setup(),
                  status(), check() and result(), and optionally tools (the only ones the player gets), bridges
@@ -1192,7 +1195,7 @@ function beginDwell(v, ln) {
     // commuters from the estate get off in town
     const n = v.pax;
     stats.carried += n; v.sacco.carried += n; v.route.carried += n;
-    if (isPlayer(v)) driveDropped(n, v.sacco.fare);
+    if (isPlayer(v)) driveDropped(n, playerFare(v));
     v.pax = 0; v.leg = 'out';
     const np = Math.round(n * .35);
     for (let k = 0; k < np && peds.length < sl.ped * 1.3 + 10; k++) peds.push(makePed(nd.id));
@@ -1207,7 +1210,7 @@ function dwellStep(v, ln) {
     for (let k = 0; k < 2; k++) {
       // each person in the queue weighs up this matatu once; a "no" means they wait for the next one
       if (st.q[no] >= 1 && v.pax < v.cap && v.refused < st.q[no]) {
-        if (R() < boardProb(v)) { v.pax++; st.q[no]--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++; if (isPlayer(v)) drive.fares += v.sacco.fare; }
+        if (R() < boardProb(v)) { v.pax++; st.q[no]--; st.boarded++; v.sacco.earn += v.sacco.fare; v.sacco.boarded++; if (isPlayer(v)) drive.fares += playerFare(v); }
         else v.refused++;
       }
     }
@@ -1992,6 +1995,55 @@ const DRIVE_LIMIT = 180 * SEC, FUEL_PER_PX = .2, KANJO_FINE = 2000;
 const drive = { on: false, v: null, t: 0, fares: 0, fuel: 0, fines: 0, trips: 0, pax: 0, reckless: false, go: false, best: 0, result: null };
 try { drive.best = +localStorage.getItem('tao-drive-best') || 0; } catch (e) { drive.best = 0; }
 const isPlayer = v => drive.on && v === drive.v;
+// A career across shifts. You start out driving someone else's matatu and pay the owner a target every shift, as
+// Nairobi drivers do. Savings buy your own matatu (no more target), then a nganya makeover (riders pay more), then more
+// matatus, whose hired drivers pay you the target every shift you drive. Kept in the browser as tao-career.
+// level: 0 driving for hire, 1 your own matatu, 2 a nganya. fleet: matatus beyond your own.
+const TARGET = 3500, NGANYA_FARE = 1.25, MAX_FLEET = 5, NGANYA_COL = '#e0157a', NGANYA_STRIPE = '#19e3cf';
+const CAREER_STEPS = [{ cost: 30000, label: 'Buy your own matatu' }, { cost: 60000, label: 'Get the nganya makeover' }, { cost: 50000, label: 'Buy another matatu' }];
+const career = { cash: 0, shifts: 0, level: 0, fleet: 0, name: '' };
+try {
+  const c = JSON.parse(localStorage.getItem('tao-career') || '{}');
+  for (const k of ['cash', 'shifts', 'level', 'fleet']) if (Number.isFinite(c[k])) career[k] = c[k];
+  if (NAMES.includes(c.name)) career.name = c.name;
+  career.level = clamp(career.level, 0, 2); career.fleet = clamp(career.fleet, 0, MAX_FLEET);
+} catch (e) { /* storage unavailable: start from scratch */ }
+function saveCareer() { try { localStorage.setItem('tao-career', JSON.stringify(career)); } catch (e) { /* storage unavailable */ } }
+const nextStep = () => career.level < 2 ? CAREER_STEPS[career.level] : career.fleet < MAX_FLEET ? CAREER_STEPS[2] : null;
+const canBuy = () => { const st = nextStep(); return !!st && career.cash >= st.cost && !drive.on; };
+// not R(): buying happens outside the seeded runs, but this keeps it that way whatever calls it
+function buyStep() {
+  const st = nextStep();
+  if (!canBuy()) return;
+  career.cash -= st.cost;
+  if (career.level === 0) {
+    career.level = 1; career.name = NAMES[Math.floor(Math.random() * NAMES.length)];
+    say(`“${career.name}” is yours. No more targets: every shilling you make is yours to keep.`, 6000);
+  } else if (career.level === 1) {
+    career.level = 2;
+    say(`“${career.name}” is a nganya now: loud paint, louder music, and riders pay 25% more.`, 6000);
+  } else {
+    career.fleet++;
+    say(`Matatu number ${career.fleet + 1} is on the road. Its driver pays you ${fmtMoney(TARGET)} every shift you drive.`, 6000);
+  }
+  log(`You spent ${fmtMoney(st.cost)}. Savings: ${fmtMoney(career.cash)}.`);
+  saveCareer(); syncButtons();
+}
+// what the player takes per rider: a nganya charges more
+const playerFare = v => v.sacco.fare * (career.level === 2 ? NGANYA_FARE : 1);
+function careerText() {
+  const m = fmtMoney(career.cash), n = career.fleet;
+  if (career.level === 0) return `Driver for hire: you pay the owner ${fmtMoney(TARGET)} a shift and keep the rest. Savings: ${m}. Your own matatu costs ${fmtMoney(CAREER_STEPS[0].cost)}.`;
+  if (career.level === 1) return `You own “${career.name}” and keep every shilling. Savings: ${m}. A nganya makeover costs ${fmtMoney(CAREER_STEPS[1].cost)}: loud paint, music, and riders pay 25% more.`;
+  return `You own the nganya “${career.name}”${n ? ` and ${n} more ${n === 1 ? 'matatu' : 'matatus'}` : ''}. Savings: ${m}. ` +
+    (n >= MAX_FLEET ? 'Your fleet is full.' : `Another matatu costs ${fmtMoney(CAREER_STEPS[2].cost)}, and its driver pays you ${fmtMoney(TARGET)} every shift you drive.`);
+}
+function syncCareer() {
+  const st = nextStep();
+  $('careerText').textContent = tr(careerText());
+  $('careerBuy').hidden = !st;
+  if (st) { $('careerBuy').textContent = tr(st.label); $('careerBuy').disabled = !canBuy(); }
+}
 // put the player's matatu on a road out of its estate, at the edge of town
 function placeAtExit(v) {
   const ex = nodes[v.route.exit], opts = ex.outL.filter(l => usable(l, true) && l.L > 30);
@@ -2008,6 +2060,8 @@ function startDrive() {
   $('modal').hidden = true;
   const v = makeVehicle('matatu');
   v.loud = true; v.vmax = TYPES.matatu.vmax * 1.08; v.greed = Infinity; v.overloader = true;
+  if (career.level) v.name = career.name;
+  if (career.level === 2) { v.color = NGANYA_COL; v.stripe = NGANYA_STRIPE; }
   if (!placeAtExit(v)) { flashHint('There’s no way into town for that route right now. Open a road and try again.'); return; }
   vehicles.push(v); counts.matatu++;
   Object.assign(drive, { on: true, v, t: 0, fares: 0, fuel: 0, fines: 0, trips: 0, pax: 0, go: false, result: null });
@@ -2062,14 +2116,21 @@ function endDrive(quiet) {
   const net = driveNet(), best = net > drive.best;
   if (best) { drive.best = net; try { localStorage.setItem('tao-drive-best', String(net)); } catch (e) { /* storage unavailable */ } }
   drive.result = { net, name: v.name, route: v.route, trips: drive.trips, pax: drive.pax, fines: Math.round(drive.fines / KANJO_FINE) };
+  // the owner's target comes out of a hired driver's take-home; your own hired drivers pay theirs in
+  const target = career.level ? 0 : TARGET, fleetPay = career.fleet * TARGET;
+  career.cash += net - target + fleetPay; career.shifts++;
+  saveCareer();
   syncButtons();
   if (quiet) return;
   log(`Shift over: ${fmtMoney(net)} take-home in “${v.name}”.`);
+  const st = nextStep(), buy = canBuy() ? [{ label: `${st.label}, ${fmtMoney(st.cost)}`, fn: buyStep }] : [];
   showModal(best && net > 0 ? 'Best shift yet' : net > 0 ? 'Shift over' : 'A bad day on the road',
     `“${v.name}”, route ${v.route.no} to ${v.route.to}.`,
     [['Trips', String(drive.trips)], ['Passengers', String(drive.pax)], ['Fares', fmtMoney(drive.fares)], ['Fuel', fmtMoney(-drive.fuel)],
-      ['Kanjo fines', fmtMoney(-drive.fines)], ['Take-home', fmtMoney(net)], ['Your best', fmtMoney(drive.best)]],
-    [{ label: 'Drive again', primary: true, fn: startDrive }, { label: 'Copy result', fn: () => copyText(driveShareText(drive.result)) }, { label: 'Back to the city' }]);
+      ['Kanjo fines', fmtMoney(-drive.fines)], ['Take-home', fmtMoney(net)], ['Your best', fmtMoney(drive.best)],
+      ...(target ? [['Owner’s target', fmtMoney(-target)]] : []), ...(fleetPay ? [['Your drivers', fmtMoney(fleetPay)]] : []), ['Savings', fmtMoney(career.cash)]],
+    [{ label: 'Drive again', primary: !buy.length, fn: startDrive }, ...buy.map(b => ({ ...b, primary: true })),
+      { label: 'Copy result', fn: () => copyText(driveShareText(drive.result)) }, { label: 'Back to the city' }]);
 }
 function driveShareText(r) {
   const fines = r.fines ? ` · ${r.fines} kanjo ${r.fines === 1 ? 'fine' : 'fines'}` : ' · no kanjo';
@@ -3682,6 +3743,9 @@ const SW = new Map(Object.entries({
   'The link is copied. Whoever opens it gets this city and two minutes to beat doing nothing.': 'Kiungo kimenakiliwa. Atakayekifungua atapata jiji hili na dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
   'Copy this link and send it. Whoever opens it gets this city and two minutes to beat doing nothing.': 'Nakili kiungo hiki ukitume. Atakayekifungua atapata jiji hili na dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
   'Someone broke this city for you. Beat doing nothing.': 'Mtu amekuandalia jiji hili lililoharibika. Fanya vizuri kuliko kutofanya chochote.',
+  // matatu career
+  'Buy your own matatu': 'Nunua matatu yako', 'Get the nganya makeover': 'Ipambe iwe nganya', 'Buy another matatu': 'Nunua matatu nyingine',
+  'Owner’s target': 'Lengo la mwenye gari', 'Your drivers': 'Madereva wako', 'Savings': 'Akiba',
   // the map
   'MATATU ONLY': 'MATATU PEKEE', 'Roadworks': 'Ujenzi', 'Closed': 'Imefungwa',
   // taps
@@ -3870,6 +3934,18 @@ const SW_P = [
       (shut ? ` Ujenzi umefunga ${/^\d+ streets$/.test(shut) ? 'barabara ' + parseInt(shut, 10) : shut.replace(/ between /g, ' kati ya ').replace(/ and /g, ' na ')}.` : '') +
       (n ? (n === '1' ? ' Gari 1 limeharibika.' : ` Magari ${n} yameharibika.`) : '') + ' Dumisha wastani wa mtiririko kwa dakika mbili.'],
   [/^Tao jam: (\d+%) flow (✅|❌) \(doing nothing: (\d+%)\)$/, (m, f, ok, p) => `Tao jam: mtiririko ${f} ${ok} (bila kufanya chochote: ${p})`],
+  [/^Driver for hire: you pay the owner (.+?) a shift and keep the rest\. Savings: (.+?)\. Your own matatu costs (.+?)\.$/,
+    (m, t, a, c) => `Dereva wa kukodiwa: unamlipa mwenye gari ${t} kila zamu na kinachobaki ni chako. Akiba: ${a}. Matatu yako mwenyewe inagharimu ${c}.`],
+  [/^You own “(.+)” and keep every shilling\. Savings: (.+?)\. A nganya makeover costs (.+?): loud paint, music, and riders pay 25% more\.$/,
+    (m, n, a, c) => `Unamiliki “${n}” na kila shilingi ni yako. Akiba: ${a}. Kuipamba iwe nganya kunagharimu ${c}: rangi kali, muziki, na abiria wanalipa 25% zaidi.`],
+  [/^You own the nganya “(.+)”(?: and (\d+) more matatus?)?\. Savings: (.+?)\. (?:(Your fleet is full\.)|Another matatu costs (.+?), and its driver pays you (.+?) every shift you drive\.)$/,
+    (m, n, k, a, full, c, t) => `Unamiliki nganya “${n}”${k ? ` na matatu ${k} zaidi` : ''}. Akiba: ${a}. ` +
+      (full ? 'Magari yako yamekamilika.' : `Matatu nyingine inagharimu ${c}, na dereva wake anakulipa ${t} kila zamu unayoendesha.`)],
+  [/^“(.+)” is yours\. No more targets: every shilling you make is yours to keep\.$/, (m, n) => `“${n}” ni yako. Hakuna malengo tena: kila shilingi unayopata ni yako.`],
+  [/^“(.+)” is a nganya now: loud paint, louder music, and riders pay 25% more\.$/, (m, n) => `“${n}” sasa ni nganya: rangi kali, muziki mkubwa zaidi, na abiria wanalipa 25% zaidi.`],
+  [/^Matatu number (\d+) is on the road\. Its driver pays you (.+?) every shift you drive\.$/, (m, k, t) => `Matatu nambari ${k} iko barabarani. Dereva wake anakulipa ${t} kila zamu unayoendesha.`],
+  [/^You spent (.+?)\. Savings: (.+?)\.$/, (m, a, b) => `Umetumia ${a}. Akiba: ${b}.`],
+  [/^(Buy your own matatu|Get the nganya makeover|Buy another matatu), (.+)$/, (m, l, c) => `${trText(l)}, ${c}`],
   [/^Average flow (\d+%)\. Doing nothing gets (\d+%), so beat (\d+%)\.$/, (m, a, b, c) => `Wastani wa mtiririko ${a}. Bila kufanya chochote ni ${b}, kwa hivyo shinda ${c}.`],
   [/^(\d+) roads? built$/, (m, n) => `barabara ${n} zimejengwa`], [/^(\d+) closed$/, (m, n) => `${n} zimefungwa`], [/^(\d+) one-way$/, (m, n) => `${n} za njia moja`],
   [/^(\d+) matatu lanes?$/, (m, n) => `laini ${n} za matatu`], [/^(\d+) footbridges?$/, (m, n) => `madaraja ${n}`], [/^(\d+) lights? retimed$/, (m, n) => `taa ${n} zimepangwa upya`],
@@ -4099,7 +4175,7 @@ function syncButtons() {
   $('dhReds').setAttribute('aria-pressed', String(drive.reckless));
   $('driveBest').textContent = tr(drive.best > 0 ? `Best: ${fmtMoney(drive.best)}` : '');
   $('copBest').textContent = tr(cop.best ? `Best: ${cop.best} points` : '');
-  syncDaily(); syncOwn();
+  syncDaily(); syncOwn(); syncCareer();
   updateHint();
 }
 // on phones the side panel is split into tabs
@@ -4349,6 +4425,7 @@ function wire() {
   $('dhGo').onclick = () => { drive.go = true; $('dhGo').disabled = true; };
   $('dhReds').onclick = () => { drive.reckless = !drive.reckless; if (drive.on) drive.v.runRed = drive.reckless; syncButtons(); };
   $('dhEnd').onclick = () => endDrive();
+  $('careerBuy').onclick = buyStep;
   $('goRestart').onclick = startCop;
   $('goShare').onclick = () => { if (cop.result) copyText(copShareText(cop.result)); };
   $('goExit').onclick = exitCop;

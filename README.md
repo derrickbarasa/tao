@@ -99,6 +99,8 @@ Take the wheel of a nganya for a three-minute shift on a random route. It drives
 
 Fares come in as people board, at your Sacco's price, and fuel goes out as you drive, at the fuel price you've set. At the end you get your take-home pay and a card to share. Your best shift is saved in your browser.
 
+**Career:** your savings carry over from shift to shift. You start as a driver for hire, so the owner takes a target of KSh 3,500 out of every shift, even a bad one. Save KSh 30,000 and the matatu is yours: it keeps its name, and there's no more target. A KSh 60,000 nganya makeover gives it loud paint and music, and riders pay 25% more to ride it. After that each extra matatu costs KSh 50,000, up to five, and its hired driver pays you the target every shift you drive. You can buy each step from the Drive a matatu card, or from the end-of-shift popup as soon as you can afford it.
+
 ## You are the traffic cop
 
 Automatic lights switch off, and you tap junctions to choose east–west green, north–south green or hold everyone. You score while flow stays above 70%. Traffic, breakdowns, rain and rush hour ramp up over time, and bodas increasingly ignore you. If flow stays below 40% for 15 seconds, the shift is over. Your best score is saved in your browser. When you end the shift, your own sliders and events come back.
