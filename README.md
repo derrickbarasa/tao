@@ -137,6 +137,7 @@ After changing a challenge, open `index.html?selftest`. It plays every challenge
 ## Notes
 
 - On phones the side panel is split into tabs: Play, Tools, Watch and City.
+- A device that can't keep up drops a quality level on its own: first a coarser map and no daytime glows in the dark theme, then a coarser map still and no glows at all. It decides after a couple of seconds of slow frames and doesn't step back up until the page is reloaded.
 - Tao is installable. Where the browser supports it, an **Install** button appears next to Sound, and on iPhone you can use Share → Add to Home Screen. After the first visit it works offline. A new version shows up on the visit after it's published. Change `VERSION` in `sw.js` when you add files the page needs.
 - Light and dark mode follow your system setting. Dark mode is the city at night.
 - **Kiswahili:** the button next to Sound switches the whole game into Kiswahili, including alerts, challenges, popups and the result cards you copy. Street, stage, Sacco and matatu names stay as they are. Your choice is remembered, and `?lang=sw` opens the game in Kiswahili.
