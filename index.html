@@ -403,7 +403,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
                  then starts the real attempt; the result is stored in the browser and copied as a shareable card.
                  Opening the page with ?jam goes straight into today's jam.
   rendering      Static layer (buildings, roads, labels) redrawn only when roads or the theme change; draw()
-                 paints traffic, lights, weather and overlays every frame. Map colours come from CSS --m-* vars.
+                 paints traffic, lights, weather and overlays every frame. drawVehicles() draws every vehicle a
+                 layer and a colour at a time, since a phone pays for each fill. Map colours come from CSS --m-* vars.
   input          Taps on the map, per tool, and the keyboard cursor that taps the same way.
   sound          Synthesised hooters, siren, motorcade yelps, rain, city hum and boda buzz (Web Audio), off by default.
   UI             Side panel (tabs on phones), headline, follow card, wiring of every control, the first-visit
