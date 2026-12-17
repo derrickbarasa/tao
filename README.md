@@ -87,6 +87,12 @@ The daily card shows your last seven days (🟩 won, 🟥 played and lost, ⬜ m
 
 **Hard Fridays:** every Friday the jam brings rain, rush hour, 20 more cars, an extra stretch of roadworks and three more breakdowns. Par is lower, so the target is too, but you'll need more than towing.
 
+## Your own jam
+
+Break the city yourself, then send the mess to a friend. Close roads, break down vehicles and set the traffic, rain, rush hour and time of day however you like. Then tap **Make a link** under **Your own jam**. Whoever opens the link gets the same broken city, and it's scored like the daily jam: two minutes to beat par. Their result card carries the link, so they can pass it on.
+
+Only the standard grid goes into the link. Roads you built, and breakdowns on them, are left out, and so are fixes you've already made, such as one-way streets or matatu lanes. Up to 20 breakdowns are kept.
+
 ## Drive a matatu
 
 Take the wheel of a nganya for a three-minute shift on a random route. It drives itself along the best way to the next stop, but you can pick each turn by tapping the yellow arrows at the junction ahead. Drop your commuters in town, then wait at the stage while the touts fill you up. Tap **Leave stage** when you've got enough on board. Wait long enough and you'll squeeze in an overload, but kanjo notice that, and anyone who hogs the stage. **Run reds** gets you round faster, until kanjo catch you. Each fine is KSh 2,000 plus a long talk by the roadside.
@@ -132,7 +138,7 @@ All the code is in `index.html`. A guide at the top of the script explains how t
 
 Text is written in English in the code. The Kiswahili lives in one table in the language section: exact strings in `SW` and patterns for messages with names and numbers in `SW_P`. A message with no translation shows in English, so nothing breaks, but add a line there when you add one.
 
-After changing a challenge, open `index.html?selftest`. It plays every challenge with no input and prints the results to the browser console. None of them should be won by waiting. A challenge with a `fix()` (a known way to win) is played again with it, and that run should win.
+After changing a challenge, open `index.html?selftest`. It plays every challenge with no input and prints the results to the browser console. None of them should be won by waiting. A challenge with a `fix()` (a known way to win) is played again with it, and that run should win. Last, it checks that a jam link decodes to what was encoded and builds the same city twice.
 
 ## Notes
 

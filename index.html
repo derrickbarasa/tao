@@ -220,6 +220,12 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
         <div class="mini"><button class="primary" id="dailyBtn">Play today’s jam</button><button id="dailyShare" hidden>Copy my result</button></div>
       </section>
 
+      <section class="card" data-tab="play">
+        <h2>Your own jam</h2>
+        <p class="muted" id="ownText"></p>
+        <div class="mini"><button class="primary" id="ownBtn">Make a link</button></div>
+      </section>
+
       <section class="card" data-tab="tools">
         <h2>What your tap does</h2>
         <div class="seg" role="group" aria-label="Tool">
@@ -402,6 +408,8 @@ th{color:var(--ink-2);font-weight:500;font-size:12px}
   daily jam      makeDaily() builds a challenge from the date. startDaily() plays it once with no input to get par,
                  then starts the real attempt; the result is stored in the browser and copied as a shareable card.
                  Opening the page with ?jam goes straight into today's jam.
+  your own jam   snapJam() turns the player's broken city into a ?own= link, and makeJam() builds a challenge from
+                 one, scored the same way as the daily jam (jamScoring).
   rendering      Static layer (buildings, roads, labels) redrawn only when roads or the theme change; draw()
                  paints traffic, lights, weather and overlays every frame. drawVehicles() draws every vehicle a
                  layer and a colour at a time, since a phone pays for each fill. Map colours come from CSS --m-* vars.
@@ -2432,6 +2440,7 @@ function finishScenario(won) {
   scen.over = true;
   if (testRuns) { testRuns.push({ challenge: d.name, idle: won ? 'WON' : 'lost', time: fmtDur(scen.t / SEC), ...Object.fromEntries(d.result()) }); return; }
   if (d.daily) { finishDaily(d, won); return; }
+  if (d.own) { finishOwn(d, won); return; }
   if (won) {
     scenDone.add(d.id);
     try { localStorage.setItem('tao-challenges', JSON.stringify([...scenDone])); } catch (e) { /* storage unavailable */ }
@@ -2480,6 +2489,12 @@ function selfTest() {
   console.log(won.length ? `selftest: won with no input: ${won.join(', ')}` : 'selftest: every challenge needs the player');
   if (lost.length) console.log(`selftest: the fix didn't work: ${lost.join(', ')}`);
   testRuns = null;
+  // a jam link comes back as it went out and builds the same city every time
+  const rd1 = roadBetween(2, 1, 3, 1), rd2 = roadBetween(2, 2, 2, 3);
+  const cfg = { seed: 7, clock: 1050, pop: [30, 40, 110, 160, 3, 2], rain: true, rush: true, shut: [[rd1.a, rd1.b]], broken: [[rd2.a, rd2.b, 1, 40]] };
+  const back = readJamCode(jamCode(cfg)), j1 = makeJam(back), j2 = makeJam(back);
+  withPar(j1); withPar(j2);
+  console.log(`selftest: jam link ${JSON.stringify(back) === JSON.stringify(cfg) && j1.par === j2.par ? 'ok' : 'BROKEN'}, doing nothing gets ${pct(j1.par)}`);
   exitScenario();
 }
 // a challenge can limit which tools the player gets
@@ -2492,12 +2507,32 @@ function segName(rd) {
   const A = nodes[rd.a], B = nodes[rd.b];
   return A.r === B.r ? `${H_NAMES[A.r]} between ${V_NAMES[A.c]} and ${V_NAMES[B.c]}` : `${V_NAMES[A.c]} between ${H_NAMES[A.r]} and ${H_NAMES[B.r]}`;
 }
+// how the daily jam and players' own jams are scored: average flow over two minutes against par, what doing nothing gets
+const jamScoring = { jam: true, limit: 120, warm: 300, par: null, brief: '',
+  // five squares, one for each 24 seconds
+  tick() {
+    const d = scen.d;
+    if (scen.t % 30 === 0) { d.sum += flow; d.n++; d.segSum += flow; d.segN++; addJam(d.jam); }
+    if (scen.t % (24 * SEC) === 0) { d.segs.push(d.segSum / Math.max(1, d.segN)); d.segSum = d.segN = 0; }
+  },
+  avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
+  // 8 points better than par, less on days that already flow well
+  target() { return this.par + clamp((.92 - this.par) / 2, .02, .08); },
+  squares() { return scen.d.segs.map(f => f >= this.target() ? '🟩' : f >= this.par ? '🟨' : '🟥').join(''); },
+  status() { return { text: `Average flow ${pct(this.avg())}. Doing nothing gets ${pct(this.par)}, so beat ${pct(this.target())}.`, meter: this.avg() / this.target() }; },
+  check(end) { return end ? (this.par == null || this.avg() >= this.target() ? 'win' : 'lose') : null; },
+  result() { return [['Average flow', pct(this.avg())], ['Doing nothing', pct(this.par || 0)]]; } };
+const jamData = () => ({ sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, brt: 0, xway: 0, towed: 0, jam: new Float64Array(N) });
+// par: play it once with no input, then start the real attempt from the same city
+function withPar(def) {
+  if (def.par == null) { testRuns = []; startScenario(def); while (!scen.over) tick(); def.par = def.avg(); testRuns = null; }
+}
 // jam #1 was a Monday; every Friday is harder: more cars, rain, rush hour, more roadworks and breakdowns.
 // The random numbers are drawn the same way every day, so the other days are exactly as they were.
 const hardDay = n => (n - 1) % 7 === 4;
 function makeDaily(n) {
   const hard = hardDay(n);
-  return { id: 'daily', daily: true, n, hard, name: `Daily jam #${n}${hard ? ', hard Friday' : ''}`, limit: 120, warm: 300, seed: 90001 + n * 7919, par: null, brief: '',
+  return { ...jamScoring, id: 'daily', daily: true, n, hard, name: `Daily jam #${n}${hard ? ', hard Friday' : ''}`, seed: 90001 + n * 7919,
     setup() {
       setCity({ car: Math.round(rnd(55, 95)) + (hard ? 20 : 0), matatu: Math.round(rnd(24, 36)), boda: Math.round(rnd(35, 60)) }, R() < .5 ? 1050 : 450);
       const bits = [];
@@ -2512,22 +2547,9 @@ function makeDaily(n) {
       const st = pick(stages); st.mul = 1.8;
       const ls = lanes.filter(l => l.road.open && l.L > 60 && nodes[l.to].c >= 1 && nodes[l.to].c <= 5), nb = 4 + ((R() * 4) | 0) + (hard ? 3 : 0);
       for (let i = 0; i < nb; i++) { const l = pick(ls); stallOn(l, l.L * rnd(.4, .8)); }
-      scen.d = { sum: 0, n: 0, segSum: 0, segN: 0, segs: [], built: 0, closed: 0, oneway: 0, bus: 0, bridge: 0, lights: 0, terminus: 0, brt: 0, xway: 0, towed: 0, jam: new Float64Array(N) };
+      scen.d = jamData();
       this.brief = `${hard ? 'Hard Friday. ' : ''}It’s ${fmtClock(clockMin)}${bits.length ? ', ' + bits.join(' and ') : ''}. Roadworks have shut ${shut.join(' and ')}, ${nb} vehicles have broken down and the crowd at ${st.name} keeps growing. Keep average flow up for two minutes.`;
-    },
-    // five squares, one for each 24 seconds
-    tick() {
-      const d = scen.d;
-      if (scen.t % 30 === 0) { d.sum += flow; d.n++; d.segSum += flow; d.segN++; addJam(d.jam); }
-      if (scen.t % (24 * SEC) === 0) { d.segs.push(d.segSum / Math.max(1, d.segN)); d.segSum = d.segN = 0; }
-    },
-    avg() { return scen.d.n ? scen.d.sum / scen.d.n : flow; },
-    // 8 points better than par, less on days that already flow well
-    target() { return this.par + clamp((.92 - this.par) / 2, .02, .08); },
-    squares() { return scen.d.segs.map(f => f >= this.target() ? '🟩' : f >= this.par ? '🟨' : '🟥').join(''); },
-    status() { return { text: `Average flow ${pct(this.avg())}. Doing nothing gets ${pct(this.par)}, so beat ${pct(this.target())}.`, meter: this.avg() / this.target() }; },
-    check(end) { return end ? (this.par == null || this.avg() >= this.target() ? 'win' : 'lose') : null; },
-    result() { return [['Average flow', pct(this.avg())], ['Doing nothing', pct(this.par || 0)]]; } };
+    } };
 }
 // tao-daily keeps the last 60 days: { days: { [n]: { tries, won, best } } }. Older saves held only one day.
 let dailyDef = null, dailyLog = { days: {} };
@@ -2562,8 +2584,7 @@ function weekStrip(n) {
 function startDaily() {
   const n = dailyNumber();
   if (!dailyDef || dailyDef.n !== n) dailyDef = makeDaily(n);
-  // par: play it once with no input, then start the real attempt from the same city
-  if (dailyDef.par == null) { testRuns = []; startScenario(dailyDef); while (!scen.over) tick(); dailyDef.par = dailyDef.avg(); testRuns = null; }
+  withPar(dailyDef);
   startScenario(dailyDef);
 }
 function movesText() {
@@ -2580,8 +2601,8 @@ function movesText() {
   if (d.towed) out.push(`${d.towed} ${d.towed === 1 ? 'tow' : 'tows'}`);
   return out.join(' · ') || 'No moves';
 }
-// counts a player move during the daily jam
-function countMove(k) { if (scen.def && scen.def.daily && !scen.over) scen.d[k]++; }
+// counts a player move during a jam
+function countMove(k) { if (scen.def && scen.def.jam && !scen.over) scen.d[k]++; }
 const pageUrl = () => location.href.split(/[?#]/)[0];
 // the link in a shared result opens straight into today's jam
 function shareText(n, r, tries) {
@@ -2627,6 +2648,107 @@ function fillScenPick() {
   sel.innerHTML = SCENARIOS.map((s, i) => `<option value="${i}">${esc(tr(s.name))}${scenDone.has(s.id) ? tr(' · done') : ''}</option>`).join('');
   sel.value = v;
   $('scenBrief').textContent = tr(SCENARIOS[+sel.value].brief);
+}
+
+// ---------- your own jam ----------
+// The player breaks their own city (closed roads, breakdowns, traffic, rain, rush hour, the time) and copies it as a
+// link: ?own=s<seed>_t<clock>_p<matatus.bodas.cars.pedestrians.kanjo.jaywalking>_e<r rain, h rush>_c<a-b.…>_k<a-b-lane-pos.…>.
+// Whoever opens it gets that city from the seed and two minutes to beat doing nothing, scored like the daily jam.
+// Only the standard grid counts: roads the player built, and breakdowns on them, are left out.
+const MAX_BROKEN = 20;
+const isOriginal = rd => ORIGINAL.has(rkey(rd.a, rd.b));
+const roadOf = ([a, b]) => roadMap.get(rkey(a, b));
+let ownDef = null;
+function snapJam() {
+  const cfg = { seed: 1 + Math.floor(Math.random() * 99999), clock: Math.floor(clockMin), pop: POP_KEYS.map(k => sl[k]), rain: ev.rain, rush: ev.rushT > 0, shut: [], broken: [] };
+  for (const rd of roads) if (!rd.open && isOriginal(rd)) cfg.shut.push([rd.a, rd.b]);
+  for (const v of vehicles) {
+    const rd = v.lane && v.lane.road;
+    if (v.dead || !v.broken || !rd || !rd.open || !isOriginal(rd) || cfg.broken.length >= MAX_BROKEN) continue;
+    cfg.broken.push([rd.a, rd.b, rd.lanes.indexOf(v.lane), Math.round(clamp(v.s - v.len / 2, 0, v.lane.L))]);
+  }
+  return cfg;
+}
+const jamCode = c => [`s${c.seed}`, `t${c.clock}`, 'p' + c.pop.join('.'), 'e' + (c.rain ? 'r' : '') + (c.rush ? 'h' : ''),
+  'c' + c.shut.map(p => p.join('-')).join('.'), 'k' + c.broken.map(p => p.join('-')).join('.')].join('_');
+const jamUrl = c => `${pageUrl()}?own=${jamCode(c)}`;
+// null if anything in the code doesn't fit this city
+function readJamCode(code) {
+  const c = { seed: 0, clock: -1, pop: null, rain: false, rush: false, shut: [], broken: [] };
+  const list = v => v ? v.split('.').map(p => p.split('-').map(Number)) : [];
+  for (const f of code.split('_')) {
+    const k = f[0], v = f.slice(1);
+    if (k === 's') c.seed = +v;
+    else if (k === 't') c.clock = +v;
+    else if (k === 'p') c.pop = v.split('.').map(Number);
+    else if (k === 'e') { c.rain = v.includes('r'); c.rush = v.includes('h'); }
+    else if (k === 'c') c.shut = list(v);
+    else if (k === 'k') c.broken = list(v);
+  }
+  const okRoad = p => roadOf(p) && isOriginal(roadOf(p));
+  if (!(c.seed > 0) || !(c.clock >= 0 && c.clock < 1440) || !c.pop || c.pop.length !== POP_KEYS.length || !c.pop.every(x => x >= 0 && x <= 400)) return null;
+  if (!c.shut.every(p => p.length === 2 && okRoad(p)) || c.broken.length > MAX_BROKEN) return null;
+  if (!c.broken.every(p => p.length === 4 && okRoad(p) && roadOf(p).lanes[p[2]] && p[3] >= 0 && p[3] <= roadOf(p).lanes[p[2]].L)) return null;
+  return c;
+}
+function jamBrief(c) {
+  const bits = [c.rain && 'it’s pouring', c.rush && 'rush hour is starting'].filter(Boolean);
+  const names = c.shut.map(p => segName(roadOf(p))), nb = c.broken.length;
+  return `It’s ${fmtClock(c.clock)}${bits.length ? ', ' + bits.join(' and ') : ''}.` +
+    (names.length ? ` Roadworks have shut ${names.length > 3 ? `${names.length} streets` : names.join(', and ')}.` : '') +
+    (nb ? ` ${nb} ${nb === 1 ? 'vehicle has' : 'vehicles have'} broken down.` : '') + ' Keep average flow up for two minutes.';
+}
+function makeJam(cfg) {
+  return { ...jamScoring, id: 'own', own: true, cfg, name: 'Custom jam', seed: cfg.seed, brief: jamBrief(cfg),
+    setup() {
+      setCity(Object.fromEntries(POP_KEYS.map((k, i) => [k, cfg.pop[i]])), cfg.clock);
+      if (cfg.rain) ev.rain = true;
+      if (cfg.rush) ev.rushT = 140 * SEC;
+      for (const p of cfg.shut) { const rd = roadOf(p); rd.open = false; rd.locked = true; }
+      for (const [a, b, i, pos] of cfg.broken) stallOn(roadOf([a, b]).lanes[i], pos);
+      scen.d = jamData();
+    } };
+}
+function startOwn(def) {
+  // working out par takes a moment, so let the button say so first
+  $('ownBtn').textContent = tr('Setting up…'); $('ownBtn').disabled = true;
+  setTimeout(() => { $('ownBtn').disabled = false; withPar(def); startScenario(def); }, 30);
+}
+const OWN_PITCH = 'Whoever opens it gets this city and two minutes to beat doing nothing.';
+async function makeJamLink() {
+  if (scen.def || cop.on || drive.on) { flashHint('Finish what you’re playing first.'); return; }
+  const cfg = snapJam();
+  if (!cfg.shut.length && !cfg.broken.length) { flashHint('Break something first: close a road or break down a vehicle.'); return; }
+  ownDef = makeJam(cfg);
+  const url = jamUrl(cfg);
+  let copied = true;
+  try { await navigator.clipboard.writeText(url); } catch (e) { copied = false; }
+  showModal('Your jam is ready', copied ? `${ownDef.brief}\n\nThe link is copied. ${OWN_PITCH}` : `${ownDef.brief}\n\nCopy this link and send it. ${OWN_PITCH}\n${url}`,
+    [], [{ label: 'Play it now', primary: true, fn: () => startOwn(ownDef) }, { label: 'Back to the city' }]);
+}
+// opened from a shared link
+function openJamLink() {
+  const m = location.search.match(/[?&]own=([\w.-]+)/), cfg = m && readJamCode(m[1]);
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* sandboxed */ }
+  try { localStorage.setItem('tao-welcomed', '1'); } catch (e) { /* storage unavailable */ }
+  if (!cfg) { say('That jam link is broken.', 4000); return; }
+  ownDef = makeJam(cfg);
+  showModal('A jam for you', `${ownDef.brief}\n\nSomeone broke this city for you. Beat doing nothing.`,
+    [], [{ label: 'Play it', primary: true, fn: () => startOwn(ownDef) }, { label: 'Just watch the city' }]);
+}
+function finishOwn(d, won) {
+  log(`${d.name}: ${pct(d.avg())} flow against ${pct(d.par)} for doing nothing.`);
+  const text = `Tao jam: ${pct(d.avg())} flow ${won ? '✅' : '❌'} (doing nothing: ${pct(d.par)})\n${d.squares()}\n${movesText()}\n${jamUrl(d.cfg)}`;
+  showModal(won ? 'You beat the jam' : 'The jam beat you', text,
+    [['Needed', pct(d.target())], ['You got', pct(d.avg())]],
+    [{ label: 'Copy result', primary: true, fn: () => { copyText(text); exitScenario(); } },
+      { label: 'Try again', fn: () => startOwn(d) }, { label: 'Back to the city', fn: exitScenario }]);
+}
+function syncOwn() {
+  const inOwn = !!(scen.def && scen.def.own);
+  $('ownBtn').textContent = tr(inOwn ? 'Give up' : 'Make a link');
+  $('ownBtn').className = inOwn ? '' : 'primary';
+  $('ownText').textContent = tr(inOwn ? scen.def.brief : 'Break your city first: close roads, break down vehicles, turn up the traffic or the rain. Then make it a link. ' + OWN_PITCH);
 }
 
 // ---------- rendering ----------
@@ -3550,6 +3672,16 @@ const SW = new Map(Object.entries({
     'Ni Ijumaa, kwa hivyo ni ngumu: mvua, saa za msongamano na magari mengi yaliyoharibika, sawa kwa kila mtu. Dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
   'The same broken city for everyone today. Two minutes to do better than doing nothing, then share your score.':
     'Jiji lile lile lililoharibika kwa kila mtu leo. Dakika mbili za kufanya vizuri kuliko kutofanya chochote, kisha ushiriki alama yako.',
+  // your own jam
+  'Your own jam': 'Jam yako mwenyewe', 'Make a link': 'Tengeneza kiungo', 'Custom jam': 'Jam maalum', 'Play it now': 'Icheze sasa', 'Play it': 'Icheze',
+  'Your jam is ready': 'Jam yako iko tayari', 'A jam for you': 'Jam kwa ajili yako', 'You beat the jam': 'Umeishinda jam', 'The jam beat you': 'Jam imekushinda',
+  'Finish what you’re playing first.': 'Maliza unachocheza kwanza.', 'That jam link is broken.': 'Kiungo hiki cha jam kimeharibika.',
+  'Break something first: close a road or break down a vehicle.': 'Haribu kitu kwanza: funga barabara au haribu gari.',
+  'Break your city first: close roads, break down vehicles, turn up the traffic or the rain. Then make it a link. Whoever opens it gets this city and two minutes to beat doing nothing.':
+    'Haribu jiji lako kwanza: funga barabara, haribu magari, ongeza magari au mvua. Kisha litengenezee kiungo. Atakayekifungua atapata jiji hili na dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
+  'The link is copied. Whoever opens it gets this city and two minutes to beat doing nothing.': 'Kiungo kimenakiliwa. Atakayekifungua atapata jiji hili na dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
+  'Copy this link and send it. Whoever opens it gets this city and two minutes to beat doing nothing.': 'Nakili kiungo hiki ukitume. Atakayekifungua atapata jiji hili na dakika mbili za kufanya vizuri kuliko kutofanya chochote.',
+  'Someone broke this city for you. Beat doing nothing.': 'Mtu amekuandalia jiji hili lililoharibika. Fanya vizuri kuliko kutofanya chochote.',
   // the map
   'MATATU ONLY': 'MATATU PEKEE', 'Roadworks': 'Ujenzi', 'Closed': 'Imefungwa',
   // taps
@@ -3733,6 +3865,11 @@ const SW_P = [
   [/^(Hard Friday\. )?It’s (\S+)(?:, (.+?))?\. Roadworks have shut (.+), (\d+) vehicles have broken down and the crowd at (.+) keeps growing\. Keep average flow up for two minutes\.$/,
     (m, h, t, bits, shut, n, st) => `${h ? 'Ijumaa ngumu. ' : ''}Ni ${t}${bits ? ', ' + bits.replace('it’s pouring', 'mvua inanyesha').replace('rush hour is starting', 'saa za msongamano zinaanza').replace(' and ', ' na ') : ''}. ` +
       `Ujenzi umefunga ${shut.replace(/ between /g, ' kati ya ').replace(/ and /g, ' na ')}, magari ${n} yameharibika na umati wa ${st} unaendelea kuongezeka. Dumisha wastani wa mtiririko kwa dakika mbili.`],
+  [/^It’s (\S+)(?:, (.+?))?\.(?: Roadworks have shut (.+?)\.)?(?: (\d+) vehicles? ha(?:s|ve) broken down\.)? Keep average flow up for two minutes\.$/,
+    (m, t, bits, shut, n) => `Ni ${t}${bits ? ', ' + bits.replace('it’s pouring', 'mvua inanyesha').replace('rush hour is starting', 'saa za msongamano zinaanza').replace(' and ', ' na ') : ''}.` +
+      (shut ? ` Ujenzi umefunga ${/^\d+ streets$/.test(shut) ? 'barabara ' + parseInt(shut, 10) : shut.replace(/ between /g, ' kati ya ').replace(/ and /g, ' na ')}.` : '') +
+      (n ? (n === '1' ? ' Gari 1 limeharibika.' : ` Magari ${n} yameharibika.`) : '') + ' Dumisha wastani wa mtiririko kwa dakika mbili.'],
+  [/^Tao jam: (\d+%) flow (✅|❌) \(doing nothing: (\d+%)\)$/, (m, f, ok, p) => `Tao jam: mtiririko ${f} ${ok} (bila kufanya chochote: ${p})`],
   [/^Average flow (\d+%)\. Doing nothing gets (\d+%), so beat (\d+%)\.$/, (m, a, b, c) => `Wastani wa mtiririko ${a}. Bila kufanya chochote ni ${b}, kwa hivyo shinda ${c}.`],
   [/^(\d+) roads? built$/, (m, n) => `barabara ${n} zimejengwa`], [/^(\d+) closed$/, (m, n) => `${n} zimefungwa`], [/^(\d+) one-way$/, (m, n) => `${n} za njia moja`],
   [/^(\d+) matatu lanes?$/, (m, n) => `laini ${n} za matatu`], [/^(\d+) footbridges?$/, (m, n) => `madaraja ${n}`], [/^(\d+) lights? retimed$/, (m, n) => `taa ${n} zimepangwa upya`],
@@ -3962,7 +4099,7 @@ function syncButtons() {
   $('dhReds').setAttribute('aria-pressed', String(drive.reckless));
   $('driveBest').textContent = tr(drive.best > 0 ? `Best: ${fmtMoney(drive.best)}` : '');
   $('copBest').textContent = tr(cop.best ? `Best: ${cop.best} points` : '');
-  syncDaily();
+  syncDaily(); syncOwn();
   updateHint();
 }
 // on phones the side panel is split into tabs
@@ -4152,6 +4289,7 @@ function wire() {
     $('dailyBtn').textContent = tr('Setting up…'); $('dailyBtn').disabled = true;
     setTimeout(() => { $('dailyBtn').disabled = false; startDaily(); }, 30);
   };
+  $('ownBtn').onclick = () => { if (scen.def && scen.def.own) { log(`Gave up on ${scen.def.name}.`); exitScenario(); } else makeJamLink(); };
   $('dailyShare').onclick = () => { const n = dailyNumber(), t = dailyLog.days[n]; if (t && t.best) copyText(shareText(n, t.best, t.tries)); };
   document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('scenPick').onchange = () => { $('scenBrief').textContent = tr(SCENARIOS[+$('scenPick').value].brief); };
@@ -4320,7 +4458,8 @@ function boot() {
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* sandboxed */ }
     try { localStorage.setItem('tao-welcomed', '1'); } catch (e) { /* storage unavailable */ }
     $('dailyBtn').click();
-  } else welcome();
+  } else if (/[?&]own=/.test(location.search)) openJamLink();
+  else welcome();
   requestAnimationFrame(frame);
 }
 boot();
